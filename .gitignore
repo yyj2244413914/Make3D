@@ -1,0 +1,21 @@
+# ---- MATLAB mex 编译产物 ----
+*.mexw64
+*.mexglx
+*.mexa64
+*.mexmaci64
+LearningCode/bin/
+
+# ---- Python ----
+__pycache__/
+*.pyc
+
+# ---- 运行时临时 / 输出 ----
+LearningCode/scratch/
+scratch/
+params/
+结果输出/
+*.viewer.html
+*.asv
+
+# ---- 大型旧参数（推理不需要，已从本仓库移除）----
+Parameters/Old/
