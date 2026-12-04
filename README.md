@@ -171,7 +171,24 @@ Make3D/
 
 ---
 
-## 四、相对官方版的修改（Windows / 新版 MATLAB 适配）
+## 四、运行结果展示
+
+选择一张景观图：
+
+<img src="Codes/LearningCode/图片集/test1.jpg" width=300></img>
+
+过分割该图得到的超像素平面可视化：
+
+<img src="Assets/pic3.png" width=300></img>
+
+3D视角效果如图：
+<div style="display:flex;gap:16px;">
+  <img src="Assets/pic1.png" alt="图1" style="width:350px;">
+  <img src="Assets/pic2.png" alt="图2" style="width:350px;">
+</div>
+
+
+## 五、相对官方版的修改（Windows / 新版 MATLAB 适配）
 
 | 文件 | 修改 |
 |---|---|
@@ -183,7 +200,7 @@ Make3D/
 
 ---
 
-## 五、引用
+## 六、引用
 
 使用本代码请引用（详见代码头部声明）：
 
@@ -191,6 +208,6 @@ Make3D/
 2. *3-D Depth Reconstruction from a Single Still Image* — Saxena, Chung, Ng, **IJCV 2007**
 3. *Make3D: Learning 3D Scene Structure from a Single Still Image* — Saxena, Sun, Ng, **TPAMI 2009**
 
-## 六、许可
+## 七、许可
 
 代码遵循 **Creative Commons Attribution-Noncommercial 3.0**（非商业使用）。第三方库遵循各自许可。详见 `Codes/` 下 license 文件。
