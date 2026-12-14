@@ -233,12 +233,15 @@ def estimate_scale(R, t, uv1, uv2, depth1, rays1, depth2, rays2, D):
 # ---------------------------------------------------------------------------
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Make3D 多图 3D 重建（按官方 image3dstiching 思路）')
-    ap.add_argument('folder', help='输入图片文件夹（图片两两有重叠，按文件名排序成链）')
+    ap.add_argument('folder', nargs='?', default=None,
+                    help='输入图片文件夹（默认 python/input；图片两两有重叠，按文件名排序成链）')
     ap.add_argument('-o', '--out', default=None, help='输出目录（默认 图片文件夹/multi_output）')
     ap.add_argument('--params', default=None, help='Parameters 目录（默认自动查找）')
     args = ap.parse_args(argv)
 
     t0 = time.time()
+    if args.folder is None:
+        args.folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'input')
     folder = os.path.abspath(args.folder)
     if not os.path.isdir(folder):
         print('文件夹不存在:', folder)

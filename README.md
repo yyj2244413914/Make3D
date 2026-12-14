@@ -76,8 +76,10 @@ python ../matlab/Codes/LearningCode/watch3D.py output/<名>_mesh.wrl
 ### 多图重建（按官方 image3dstiching 源码思路实现）
 
 ```bash
-# 把有重叠的照片放进一个文件夹（默认约定：Assets/图片集/，按文件名排序成链）
-python multi3d.py ../Assets/图片集 -o output/多图
+# 把有重叠的照片放进 python/input/（默认输入目录，按文件名排序成链）
+python multi3d.py input -o output/多图
+# 或不带参数（默认读 python/input/）
+python multi3d.py
 ```
 
 实现结构（每一步对应官方源码函数，详见 `docs/image3dstiching_analysis.md`）：

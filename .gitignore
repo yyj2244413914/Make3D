@@ -20,3 +20,7 @@ python/output/
 
 # ---- 澶у瀷鏃у弬鏁帮紙鎺ㄧ悊涓嶉渶瑕侊紝宸蹭粠鏈粨搴撶Щ闄わ級----
 Parameters/Old/
+
+# ---- 多图输入/输出（只保留说明文件）----
+python/input/*
+!python/input/README.md
