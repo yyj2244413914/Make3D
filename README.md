@@ -73,6 +73,25 @@ python ../matlab/Codes/LearningCode/watch3D.py output/<名>_mesh.wrl
 
 （`watch3D.py` 会把模型 + 贴图打包成自包含 HTML 并用浏览器打开；也可用 [3dviewer.net](https://3dviewer.net) 打开 `.wrl`。）
 
+### 多图重建（成对链式拼接，对应官方 image3dstiching）
+
+```bash
+# 把有重叠的照片放进一个文件夹（默认约定：Assets/图片集/，按文件名排序成链）
+python multi3d.py ../Assets/图片集 -o output/多图
+```
+
+每张图先跑上面的单图管线得到深度与彩色点云，再两两做 **SIFT 匹配 → 本质矩阵 RANSAC →
+位姿分解 → 用预测深度估计尺度**，沿链复合位姿，最后输出：
+
+| 文件 | 内容 |
+|---|---|
+| `combined.ply` | 合并的**彩色点云**（MeshLab/CloudCompare 可开） |
+| `<名>_mesh.wrl` | 每张图各自的 3D 网格 |
+
+> 注意：与官方一致，本实现是**增量链式拼接**（无全局 BA），误差沿链累积；相邻图
+> 匹配失败（重叠不足）时会警告并作为独立视图保留。纯平移的退化位形下相对旋转有歧义，
+> 建议拍摄时带一点相机旋转。
+
 ### 实现说明（与 MATLAB 版逐模块对齐）
 
 | MATLAB | Python | 说明 |
