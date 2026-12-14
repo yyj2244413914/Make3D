@@ -68,7 +68,7 @@ python make3d.py ../Assets/pic1.png -o output
 ### 查看 3D 模型
 
 ```bash
-python ../matlab/Codes/LearningCode/watch3D.py output/<名>_mesh.wrl
+python watch3D.py output/<名>_mesh.wrl        # 仓库根目录下的浏览器查看器（离线）
 ```
 
 （`watch3D.py` 会把模型 + 贴图打包成自包含 HTML 并用浏览器打开；也可用 [3dviewer.net](https://3dviewer.net) 打开 `.wrl`。）
