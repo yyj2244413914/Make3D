@@ -73,19 +73,31 @@ python ../matlab/Codes/LearningCode/watch3D.py output/<名>_mesh.wrl
 
 （`watch3D.py` 会把模型 + 贴图打包成自包含 HTML 并用浏览器打开；也可用 [3dviewer.net](https://3dviewer.net) 打开 `.wrl`。）
 
-### 多图重建（成对链式拼接，对应官方 image3dstiching）
+### 多图重建（按官方 image3dstiching 源码思路实现）
 
 ```bash
 # 把有重叠的照片放进一个文件夹（默认约定：Assets/图片集/，按文件名排序成链）
 python multi3d.py ../Assets/图片集 -o output/多图
 ```
 
-每张图先跑上面的单图管线得到深度与彩色点云，再两两做 **SIFT 匹配 → 本质矩阵 RANSAC →
-位姿分解 → 用预测深度估计尺度**，沿链复合位姿，最后输出：
+实现结构（每一步对应官方源码函数，详见 `docs/image3dstiching_analysis.md`）：
+
+| 官方环节 | 本实现 |
+|---|---|
+| 单图深度（OneShot3dEfficient） | 同单图版管线（无 MRF，见上文差异说明） |
+| SURF 匹配 + 互惠筛选（readSurf/symmatch） | SIFT + 双向 Lowe 比值 + 互惠（官方 SURF 依赖 32 位 Linux 二进制） |
+| 8 点法 F + RANSAC → E → 位姿（GeneralRansac/getFnpt/EstPose） | findFundamentalMat(FM_8POINT+RANSAC) + recoverPose |
+| **深度约束搜索**（CalMatchSearchRegin） | 用预测深度区间把极线压缩成短线段，剔除区间外匹配后重估位姿 |
+| 两视图 BA 迭代剔点（SparseBAWraper） | 三角化 + 重投影误差剔点 + solvePnP 位姿精化（简化版 BA） |
+| 尺度桥（UniformDepthScale） | 匹配点处预测深度的稳健尺度拟合（中位数 + MAD 剔点 + 最小二乘） |
+| 链式位姿复合 + VRML Inline 元模型（PairReInferenceSepRender/BuildVrmlMetaModel） | 同一复合公式，输出 `scene.wrl` 元模型 |
+
+输出：
 
 | 文件 | 内容 |
 |---|---|
 | `combined.ply` | 合并的**彩色点云**（MeshLab/CloudCompare 可开） |
+| `scene.wrl` | 顶层 VRML 元模型（Transform + Inline，对应官方结构） |
 | `<名>_mesh.wrl` | 每张图各自的 3D 网格 |
 
 > 注意：与官方一致，本实现是**增量链式拼接**（无全局 BA），误差沿链累积；相邻图
