@@ -325,27 +325,6 @@ _TEMPLATE = r'''<!DOCTYPE html>
     camera.lookAt(center);
   }
 
-  // 从贴图（data URL）采样顶点色：返回 sampler(u,v)，失败返回 null
-  function loadSampler(dataUrl, cb) {
-    if (!dataUrl) { cb(null); return; }
-    var img = new Image();
-    img.onload = function () {
-      var c = document.createElement('canvas');
-      c.width = img.width; c.height = img.height;
-      var ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0);
-      var d = ctx.getImageData(0, 0, img.width, img.height).data;
-      cb(function (u, v) {
-        var x = Math.min(Math.max(Math.round(u * (img.width - 1)), 0), img.width - 1);
-        var y = Math.min(Math.max(Math.round((1 - v) * (img.height - 1)), 0), img.height - 1);
-        var i = (y * img.width + x) * 4;
-        return [d[i] / 255, d[i + 1] / 255, d[i + 2] / 255];
-      });
-    };
-    img.onerror = function () { cb(null); };
-    img.src = dataUrl;
-  }
-
   function buildSingleScene() {
     var data = parseMake3DWrl(WRL);
     if (!data) {
@@ -392,70 +371,81 @@ _TEMPLATE = r'''<!DOCTYPE html>
   }
 
   function buildMetaScene() {
-    // 先把每个子网格的贴图采样器准备好（异步），再统一拼装
-    var parts = new Array(META.length);
-    var pending = META.length;
+    // 把各子网格合并进一个 BufferGeometry：每个子网格一个材质分组（各自贴图），
+    // 位姿（轴角旋转 + 平移）直接作用在顶点上。
+    var allPos = [], allUv = [], allIdx = [], base = 0, nSub = 0;
+    var mats = [], groups = [];
     META.forEach(function (entry, ei) {
-      loadSampler(entry.tex || null, function (sampler) {
-        parts[ei] = sampler;
-        if (--pending === 0) finish();
-      });
-    });
-
-    function finish() {
-      var allPos = [], allCol = [], allIdx = [], base = 0, nSub = 0;
-      META.forEach(function (entry, ei) {
-        var data = parseMake3DWrl(entry.wrl);
-        if (!data) return;
-        var sampler = parts[ei];
-        // 位姿：rotation（轴角）+ translation
-        var rot = entry.r || [0, 0, 0, 0];
-        var ax = rot.slice(0, 3), ang = rot[3] || 0;
-        var axl = Math.sqrt(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
-        var q = new THREE.Quaternion();
-        if (isFinite(ang) && Math.abs(ang) > 1e-9 && axl > 1e-9) {
-          q.setFromAxisAngle(new THREE.Vector3(ax[0] / axl, ax[1] / axl, ax[2] / axl), ang);
-        }
-        var tl = entry.t || [0, 0, 0];
-        var m = new THREE.Matrix4().compose(
-          new THREE.Vector3(tl[0], tl[1], tl[2]), q, new THREE.Vector3(1, 1, 1));
-        var n = data.vertexCount;
-        for (var i = 0; i < n; i++) {
-          var p = new THREE.Vector3(data.positions[i * 3], data.positions[i * 3 + 1],
-                                   data.positions[i * 3 + 2]).applyMatrix4(m);
-          allPos.push(p.x, p.y, p.z);
-          if (sampler && data.uvs) {
-            var c = sampler(data.uvs[i * 2], data.uvs[i * 2 + 1]);
-            allCol.push(c[0], c[1], c[2]);
-          } else {
-            allCol.push(0.62, 0.7, 0.78);
-          }
-        }
-        for (var j = 0; j < data.indices.length; j++) allIdx.push(data.indices[j] + base);
-        base += n;
-        nSub++;
-      });
-      if (allIdx.length === 0) {
-        hint('元模型解析失败：没有找到子网格顶点数据。');
-        return;
+      var data = parseMake3DWrl(entry.wrl);
+      if (!data) return;
+      // 位姿：rotation（轴角）+ translation
+      var rot = entry.r || [0, 0, 0, 0];
+      var ax = rot.slice(0, 3), ang = rot[3] || 0;
+      var axl = Math.sqrt(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
+      var q = new THREE.Quaternion();
+      if (isFinite(ang) && Math.abs(ang) > 1e-9 && axl > 1e-9) {
+        q.setFromAxisAngle(new THREE.Vector3(ax[0] / axl, ax[1] / axl, ax[2] / axl), ang);
       }
-      var geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(allPos, 3));
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(allCol, 3));
-      geo.setIndex(allIdx);
-      geo.computeVertexNormals();
+      var tl = entry.t || [0, 0, 0];
+      var m = new THREE.Matrix4().compose(
+        new THREE.Vector3(tl[0], tl[1], tl[2]), q, new THREE.Vector3(1, 1, 1));
+      var n = data.vertexCount;
+      for (var i = 0; i < n; i++) {
+        var p = new THREE.Vector3(data.positions[i * 3], data.positions[i * 3 + 1],
+                                 data.positions[i * 3 + 2]).applyMatrix4(m);
+        allPos.push(p.x, p.y, p.z);
+        if (data.uvs) {
+          allUv.push(data.uvs[i * 2], data.uvs[i * 2 + 1]);
+        } else {
+          allUv.push(0, 0);
+        }
+      }
+      var idxStart = allIdx.length;
+      for (var j = 0; j < data.indices.length; j++) allIdx.push(data.indices[j] + base);
+      base += n;
+      nSub++;
+
+      // 该子网格自己的材质 + 贴图（与单网格路径相同的 TextureLoader 流程）
       var mat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
+        color: 0xffffff,
         side: THREE.DoubleSide,
         flatShading: true,
         roughness: 0.95,
         metalness: 0.0
       });
-      scene.add(new THREE.Mesh(geo, mat));
-      fitCamera(geo);
-      hint(document.getElementById('hint').textContent + '   [ ' + nSub + ' 张图 / ' + base +
-           ' 顶点 / ' + (allIdx.length / 3) + ' 三角面 ]');
+      if (entry.tex) {
+        new THREE.TextureLoader().load(
+          entry.tex,
+          function (tex) {
+            tex.flipY = true;
+            mat.map = tex;
+            mat.color.set(0xffffff);
+            mat.needsUpdate = true;
+          },
+          undefined,
+          function () { mat.color.set(0x9fb4c7); }
+        );
+      } else {
+        mat.color.set(0x9fb4c7);
+      }
+      groups.push({ start: idxStart, count: data.indices.length, index: mats.length });
+      mats.push(mat);
+    });
+    if (allIdx.length === 0) {
+      hint('元模型解析失败：没有找到子网格顶点数据。');
+      return;
     }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(allPos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(allUv, 2));
+    geo.setIndex(allIdx);
+    geo.computeVertexNormals();
+    groups.forEach(function (g) { geo.addGroup(g.start, g.count, g.index); });
+    var mesh = new THREE.Mesh(geo, mats);
+    scene.add(mesh);
+    fitCamera(geo);
+    hint(document.getElementById('hint').textContent + '   [ ' + nSub + ' 张图 / ' + base +
+         ' 顶点 / ' + (allIdx.length / 3) + ' 三角面 ]');
   }
 
   if (META) {
