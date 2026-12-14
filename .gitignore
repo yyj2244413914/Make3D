@@ -14,6 +14,7 @@ LearningCode/scratch/
 scratch/
 params/
 结果输出/
+python/output/
 *.viewer.html
 *.asv
 
