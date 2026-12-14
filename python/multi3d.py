@@ -339,6 +339,9 @@ def main(argv=None):
         verts, uvs, tris = build_mesh(pos, tex, np.full((55, 305), 1, dtype=np.int64))
         stem = os.path.splitext(v['f'])[0]
         write_wrl(os.path.join(out_dir, stem + '_mesh.wrl'), stem + '_mesh', verts, uvs, tris)
+        # 贴图 jpg（wrl 里引用了 ./<名>_mesh.jpg，watch3D 会把它内嵌作顶点色）
+        from PIL import Image
+        Image.fromarray(v['img']).save(os.path.join(out_dir, stem + '_mesh.jpg'), quality=95)
 
     # BuildVrmlMetaModel 结构：Transform{translation,children{Transform{rotation,Inline{url}}}}
     scene_path = os.path.join(out_dir, 'scene.wrl')
