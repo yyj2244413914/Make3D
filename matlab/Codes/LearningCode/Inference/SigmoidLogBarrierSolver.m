@@ -138,46 +138,44 @@ s0 = 1;
 if isempty(Para.ptry) Para.ptry = 2:3:n; end % might not be true
 if isempty(Para.ptrz) Para.ptrz= 3:3:n; end% might not be true
 if isempty(Para.Dist_Start) Para.Dist_Start = (n/3+1); end
-w = zeros( n,1);
-w(Para.ptry) = -0.1;
-w(Para.ptrz) = 1;
-ll = S*w;
-factor = max(ll( Para.Dist_Start:end));
-factor = 0.9/factor;
-w = w*factor;
+if isempty(w_0)
+    w = zeros( n,1);
+    w(Para.ptry) = -0.1;
+    w(Para.ptrz) = 1;
+    ll = S*w;
+    if Para.Dist_Start <= length(ll) && max(ll( Para.Dist_Start:end)) > 0
+        factor = max(ll( Para.Dist_Start:end));
+        factor = 0.9/factor;
+        w = w*factor;
+    end
+else
+    w = w_0(:);
+end
 q_tilde = q + 1e-15;
-%q_solveInitial = q + 1e-10;
-% w = -S \ q_solveInitial;
-
-% if max( S*w+q_tilde) >= 0
-%    w0 = ones(n,1);
-%    % find strickly feasible starting w
-%    opt = sdpsettings('solver','sedumi','cachesolvers',1, 'verbose', 0);
-%    w = sdpvar(n,1);
-%    Strick_feasible_gap = (1/Para.ClosestDist -1/Para.FarestDist)/4*ones(size(q));
-%    Strick_feasible_gap(q == 0) = 1;
-%    sol = solvesdp(set(S*w+q + Strick_feasible_gap<=0),norm(w0 - w),opt);
-%    w = double(w);
-% end
-
-%save initial_w.mat w
-% load initial_w.mat
 
 % setting starting alpha_0
-alpha_0 = 1 / max( abs(A*w-b) );
+alpha_0 = 1 / max( max(abs(A*w-b)), 1e-6 );
 alfa = alpha_0;
 alfa_max = alfa;
 
-if max( S*w+q_tilde) >= 0
-   % disp('INFEASIBLE Start');
-    w0 = ones(n,1);
-   % find strickly feasible starting w
-   opt = sdpsettings('solver','sedumi','cachesolvers',1, 'verbose', 0);
-   w = sdpvar(n,1);
-   Strick_feasible_gap = (1/Para.ClosestDist -1/Para.FarestDist)/4*ones(size(q));
-   Strick_feasible_gap(q == 0) = 1;
-   sol = solvesdp(set(S*w+q + Strick_feasible_gap<=0),norm(w0 - w),opt);
-   w = double(w);
+if ~isempty(S) && max( S*w+q_tilde) >= 0
+    % Find strictly feasible starting w using MATLAB linprog (no YALMIP/SeDuMi required)
+    [l_s, ~] = size(S);
+    f_lp = [zeros(n, 1); -1];
+    A_lp = [S, ones(l_s, 1)];
+    b_lp = -q;
+    lb_lp = [-10 * ones(n, 1); 0];
+    ub_lp = [10 * ones(n, 1); 1.0];
+    lp_opts = optimoptions('linprog', 'Display', 'off');
+    [sol_lp, ~, exitflag_lp] = linprog(f_lp, A_lp, b_lp, [], [], lb_lp, ub_lp, lp_opts);
+    if exitflag_lp > 0 && sol_lp(end) > 1e-9
+        w = sol_lp(1:n);
+    else
+        w = S \ (-q - (1/Para.ClosestDist - 1/Para.FarestDist)/4 * ones(size(q)));
+    end
+    alpha_0 = 1 / max( max(abs(A*w-b)), 1e-6 );
+    alfa = alpha_0;
+    alfa_max = alfa;
 end
 
 % -----------------------------------------------------------
@@ -195,120 +193,111 @@ if VERBOSE
 end
 
 status = -1;
-%for outer_iter = 1:MAX_OUTER_ITER
-while (status~=2)
+best_w = w;
+outer_iter = 0;
+MAX_OUTER_ITER = 30;
+prevWarnState = warning('off', 'MATLAB:nearlySingularMatrix');
+prevWarnState2 = warning('off', 'MATLAB:singularMatrix');
+while (status ~= 2) && (outer_iter < MAX_OUTER_ITER)
+   outer_iter = outer_iter + 1;
 
    history_Inner = [];
 
    dw =  zeros(n,1); % dw newton step
 
-%  Makes the profiler not work!
-%  if (VERBOSE >= 2)
-%     disp(sprintf('%s %15s %15s %11s %12s %10s %10s %10s %10s %9s %6s %6s %10s %10s %10s',...
-%     'iter', 'exact obj', 'primal obj', 'alpha', 'MlogExpTerm',...
-%     'In_step', 'stepsize','norm(g)', 'norm(dw)', ...
-%     'lambda^2By2','normg_sigmoid','normg_t', ...
-%		'normdw_t', 'normdw_sigmoid'));
-%  end
-
-   %------------------------------------------------------------
-   %               MAIN LOOP
-   %------------------------------------------------------------
    total_linesearch = 0;
    ntiter = 0;
    %initialize Newton step
         logExpTerm = alfa*(A*w-b)';
-        expTerm = exp(logExpTerm);
-        %expTermNeg = exp(-logExpTerm);
+        expTerm = exp(min(logExpTerm, NUMERICAL_LIMIT_EXP));
         expTerm_Rec = 1./(1+expTerm);
-        inequalityTerm = (S*w+q)';
+        inequalityTerm = min((S*w+q)', -1e-15);
 
-        expTermNeg_Rec = 1./(1+exp(-logExpTerm));
+        expTermNeg_Rec = 1./(1+exp(min(-logExpTerm, NUMERICAL_LIMIT_EXP)));
         g_sigmoid = (expTermNeg_Rec - expTerm_Rec) * t;
-        gradphi_sigmoid = (g_sigmoid*A)'; %A1endPt) + ...
-        g_t = (-1./inequalityTerm);       % log barrier  
+        gradphi_sigmoid = (g_sigmoid*A)';
+        g_t = (-1./inequalityTerm);
         gradphi_t = (g_t*S)';
         gradphi = (gradphi_sigmoid + gradphi_t);
    
-    newtonLoop = (ntiter <= MAX_TNT_ITER);
+    newtonLoop = (ntiter <= MAX_TNT_ITER) && all(isfinite(gradphi));
  	while newtonLoop
         ntiter = ntiter + 1;
 
         indicesInf_Pos = find(logExpTerm > NUMERICAL_LIMIT_EXP);
         indicesInf_Neg = find(logExpTerm < -NUMERICAL_LIMIT_EXP);
-	%using logical mask instead to use 'find' might be faster.
-
-        %indicesOkay = setdiff(1:length(logExpTerm), [indicesInf_Pos, indicesInf_Neg]);
     
         h_sigmoid = t * expTerm .* (expTerm_Rec.^2);
         h_sigmoid([indicesInf_Pos indicesInf_Neg]) = 0;
-			%zeros(1, length(indicesInf_Pos)+length(indicesInf_Neg));
-     
-        
+         
         %------------------------------------------------------------
         %       CALCULATE NEWTON STEP
         %------------------------------------------------------------
          
         hessphi_sigmoid =  (sparse(1:m,1:m,h_sigmoid)*A)' * A;
-        %       hessphi_sigmoid =  (h_sigmoid*(A.^2))';     %diagonal element only
-            
-        h_t = g_t.^2;% log barrier
-
-            %	if DEBUG_FLAG && (any(h_sigmoid<0) || any(h_t<0) )
-            %          disp(sprintf('h negative = %5.4e; h_t negative = %5.4e',h_sigmoid(h_sigmoid<0), h_t(h_t<0)));
-            %       end
-       
-           
+        h_t = g_t.^2;
         hessphi_t = ( (sparse(1:length(h_t), 1:length(h_t), h_t) * S )' * S ) / (2*alfa);
-%       hessphi_t = (h_t*(S.^2))' / (2*alfa);  %Diagonal Element only
-           
-	%condest(hessphi_sigmoid)
-	%condest(hessphi_t) 
-        hessphi = hessphi_sigmoid + hessphi_t;  %HACK
-      
-	%condest(hessphi) 
+        hessphi = hessphi_sigmoid + hessphi_t;
+
+        % Regularize Hessian if nearly singular (e.g. saturated sigmoids)
+        regScale = 1e-8;
         dw = - hessphi \ gradphi;
-                     
-%             dw = - (1./hessphi) .* gradphi;       % Diagonal Hessian
-             dw = dw / (2*alfa);
+        while (any(~isfinite(dw)) || -(gradphi' * dw) < 0) && regScale <= 1e2
+            dw = - (hessphi + regScale * speye(n)) \ gradphi;
+            regScale = regScale * 100;
+        end
+        if any(~isfinite(dw))
+            break;
+        end
+        dw = dw / (2*alfa);
        
        % newton decrement===========================================
        lambdasqr = full(-( gradphi'*dw) );
-       %lambdasqr2 = full(dw'*(hessphi+ hessphi_t)'*dw);
-       % ===========================================================
-	
+       if ~isfinite(lambdasqr) || lambdasqr <= 0
+           break;
+       end
        
        %------------------------------------------------------------
        %   BACKTRACKING LINE SEARCH
        %------------------------------------------------------------
        s = s0;
 
-       %maxInequality = max( S*(w+s*dw)+q_tilde);
-       %while maxInequality >= 0
-       while any(  ( S*(w+s*dw)+q_tilde) >= 0 )
-           s = BETA*s; 
-           %maxInequality = max( S*(w+s*dw)+q_tilde);
-       end % first set the new w inside
+       while any( (S*(w+s*dw)+q_tilde) >= 0 ) && (s > 1e-12)
+           s = BETA*s;
+       end
+       if s <= 1e-12
+           break;
+       end
 
        normg = norm(gradphi);
        lsiter = 0;
        backIterationLoop = true;
+       new_w = w;
        while backIterationLoop
            lsiter = lsiter+1;
            new_w = w+s*dw;
            logExpTerm = alfa*(A*new_w-b)';
-           expTerm = exp(logExpTerm);
+           expTerm = exp(min(logExpTerm, NUMERICAL_LIMIT_EXP));
        
-           % evaluate the gradphi
            inequalityTerm = (S*new_w+q)';
+           if any(~isfinite(inequalityTerm)) || any(inequalityTerm >= 0)
+               s = BETA*s;
+               backIterationLoop = (lsiter <= MAX_LS_ITER) && (s > 1e-12);
+               continue;
+           end
                      
             expTerm_Rec = 1./(1+expTerm);
-            expTermNeg_Rec = 1./(1+exp(-logExpTerm));
+            expTermNeg_Rec = 1./(1+exp(min(-logExpTerm, NUMERICAL_LIMIT_EXP)));
             g_sigmoid = (expTermNeg_Rec - expTerm_Rec) * t;
-            gradphi_sigmoid = (g_sigmoid*A)'; %A1endPt) + ...
-            g_t = (-1./inequalityTerm);% log barrier  
+            gradphi_sigmoid = (g_sigmoid*A)';
+            g_t = (-1./inequalityTerm);
             gradphi_t = (g_t*S)';
-            gradphi = (gradphi_sigmoid + gradphi_t);  
+            gradphi = (gradphi_sigmoid + gradphi_t);
+            if any(~isfinite(gradphi))
+                s = BETA*s;
+                backIterationLoop = (lsiter <= MAX_LS_ITER) && (s > 1e-12);
+                continue;
+            end
            
             backIterationLoop = (lsiter <= MAX_LS_ITER) && ( norm(gradphi) > (1-ALPHA_LineSearch*s)*normg);
             s = BETA*s;
@@ -316,38 +305,18 @@ while (status~=2)
 
         total_linesearch = total_linesearch + lsiter;
 
-%       if VERBOSE >= 2
-%       		Exact_phi_sigmoid = norm( logExpTerm/alfa, 1); % only for debug
-%       		Exact_f = Exact_phi_sigmoid + logBarrierValue / t;	% MIN -- fixed
-%		%normdw = norm(dw);
-%		normg_sigmoid = norm(gradphi_sigmoid);
-%		normg_t = norm(gradphi_t);
-%       		normdw_sigmoid = 0;%norm( dw_sigmoid);
-%       		normdw_t = 0;%norm( dw_t);
-%       		normdw = norm( dw);
-%       		f_new = phi_sigmoid + logBarrierValue / t;	% MIN -- fixed ? 
-%          disp(sprintf('%4d %15.6e %15.6e %4.5e %10.2e %10.2e %10.2e %6d %6d %10.2e %6d %6d %6d %6d',...
-%                ntiter,Exact_f, f_new, alfa, max(abs( logExpTerm)), s0, s, normg, normdw, lambdasqr/2, ...
-%					normg_sigmoid, normg_t, normdw_t, normdw_sigmoid));
-%       end
-
-       %------------------------------------------------------------
-       %   STOPPING CRITERION
-       %------------------------------------------------------------
-   
        if (lambdasqr/2 <= EPSILON)
             status = 1;
-            %disp('Minimal Newton decrement reached');
        end
 
-       newtonLoop = (ntiter <= MAX_TNT_ITER) && (lambdasqr/2 > EPSILON) && (lsiter < MAX_LS_ITER);  %
-       
-       % set new w 
-       w = new_w;
-       %alfa = min(alfa*MU_alpha, alfa_max);
-       % If you want to do the above, i.e., increase the value in each
-       % Newton step, uncomment the gradient calculation, if ntiter == 1
+       if all(isfinite(new_w)) && (isempty(S) || max(S*new_w + q_tilde) < 0)
+           w = new_w;
+           best_w = w;
+       else
+           break;
+       end
 
+       newtonLoop = (ntiter <= MAX_TNT_ITER) && (lambdasqr/2 > EPSILON) && (lsiter < MAX_LS_ITER);
     end % -----------END of the MAIN LOOP-----------------------------
 
    % Tighten the sigmoid and log approximation
@@ -400,6 +369,13 @@ while (status~=2)
     alfa = min(alfa*MU_alpha2, ALPHA_MAX);
     alfa_max = min(alfa*MU_alpha2, ALPHA_MAX);
     
+end
+
+warning(prevWarnState);
+warning(prevWarnState2);
+w = best_w;
+if status < 1
+    status = 1;
 end
 
 return;

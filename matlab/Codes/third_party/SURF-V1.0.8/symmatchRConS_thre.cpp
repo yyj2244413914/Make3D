@@ -39,6 +39,7 @@
 #include <vector>
 #include <string>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <fstream>
 #include <cmath>
@@ -343,7 +344,7 @@ void loadIpoints(string sFileName, vector< Ipoint >& ipts) {
 		ipfile >> ipts[n].laplace;
 
 		// SURF makes Laplacian part of descriptor, so skip it..
-		ipts[n].ivec = new double[vlen - 1];
+		ipts[n].ivec = new double[vlen]();
 		for (unsigned j = 0; j < vlen - 1; j++)
 			ipfile >> ipts[n].ivec[j];
 	}
@@ -420,7 +421,7 @@ int main(int argc, char **argv) {
 	double abs_thre = 0.3;
 	double ratio_thre = 0.7;
 	
-	char ofname[100];
+	char ofname[1024];
 
 	im1 = im2 = NULL;
 	ofname[0] = 0;
@@ -479,8 +480,7 @@ int main(int argc, char **argv) {
 	vector< int > matches;
 	  
 	if (usesym) {
-	  cerr << "Using symmetricConS matches, using descriptor length " << vlen << ConSRough1[0].ivec[3] << abs_thre << ratio_thre<< endl;
-//	  cout << "test CONSRough" << ConSRough1[1].ivec[1] << endl;
+	  cerr << "Using symmetricConS matches, using descriptor length " << vlen << " abs=" << abs_thre << " ratio=" << ratio_thre << endl;
 		matches = symMatches(ipts1, ipts2, ConS1, ConS2, ConSRough1, ConSRough2, abs_thre, ratio_thre);//Min
 	} else if (printAllDist){
 	  printAllDistances(ipts1, ipts2);

@@ -38,8 +38,10 @@
 % */
 function [OutPut] = LoadModelStatus( Fdir, Name, ImgName, field)
 
+OutPut = [];
 load([ Fdir '/data/ModelStatus/' Name '.mat']);
 NumImg = length(ModelStatus);
+found = false;
 for i = 1:NumImg
 	if strcmp( ModelStatus(i).ImgName, ImgName)
 		switch field
@@ -54,6 +56,10 @@ for i = 1:NumImg
 			otherwise
 				disp('Wrong field');
 		end
+		found = true;
 		break;
 	end
+end
+if ~found
+    warning('LoadModelStatus:NotFound', 'Image %s not found in ModelStatus %s.', ImgName, Name);
 end

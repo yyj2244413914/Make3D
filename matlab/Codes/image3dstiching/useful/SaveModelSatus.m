@@ -39,9 +39,9 @@
 function []=SaveModelSatus( defaultPara, Name, ImgName, GroundLevel, R, T, Scale, FlagFirstPair)
 
 % Function storage the GroundLevel, R, T, Scale of the ImgName in Name Model (Multi_Name.wrl)
-[status dump] = system(['ls ' defaultPara.Fdir '/data/ModelStatus/' Name '.mat' ]);
-if ~status && (~FlagFirstPair)
-	load([ defaultPara.Fdir '/data/ModelStatus/' Name '.mat']);
+statusFile = fullfile(defaultPara.Fdir, 'data', 'ModelStatus', [Name '.mat']);
+if isfile(statusFile) && (~FlagFirstPair)
+	load(statusFile);
 else
     ModelStatus(1).ImgName = ImgName{1};
     ModelStatus(1).GroundLevel = GroundLevel;
@@ -50,12 +50,18 @@ else
     ModelStatus(1).Scale = defaultPara.Scale;
 end
 
-Ptr = length(ModelStatus);
-ModelStatus(Ptr+1).ImgName = ImgName{2};
-ModelStatus(Ptr+1).GroundLevel = GroundLevel;
-ModelStatus(Ptr+1).R = R;
-ModelStatus(Ptr+1).T = T;
-ModelStatus(Ptr+1).Scale = Scale;
+% Update existing entry for ImgName{2} if present, otherwise append
+existingIdx = find(arrayfun(@(s) strcmp(s.ImgName, ImgName{2}), ModelStatus), 1);
+if isempty(existingIdx)
+    Ptr = length(ModelStatus) + 1;
+else
+    Ptr = existingIdx;
+end
+ModelStatus(Ptr).ImgName = ImgName{2};
+ModelStatus(Ptr).GroundLevel = GroundLevel;
+ModelStatus(Ptr).R = R;
+ModelStatus(Ptr).T = T;
+ModelStatus(Ptr).Scale = Scale;
 
-save([defaultPara.Fdir '/data/ModelStatus/' Name '.mat'],'ModelStatus');
+save(statusFile,'ModelStatus');
 return;

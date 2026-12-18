@@ -70,6 +70,7 @@ ImgScale2 = size(I2);
 [Img1Index] = ImgInfoIndexFromName(ImgInfo, Img1);
 [Img2Index] = ImgInfoIndexFromName(ImgInfo, Img2);
 NegI = diag([1 1 -1]);
+defaultPara = ScaleIntrinsicsForImage(defaultPara, I1, I2);
 
 % 1. Mono calulation or load the pre-calculated data ------------------------
 [ ImgInfo] = SingleModelInfo(defaultPara, ImgInfo);
@@ -90,11 +91,15 @@ end
 % Indep_Mono_Model_CheckRT(defaultPara, ImgInfo, R, T);
 
 % 3. Re-inference -----------------------------------------------------------------
-[status1, result] = system(['ls ' defaultPara.Fdir '/data/' Img1 '/' defaultPara.Wrlname '_' Img1 '_NonMono.mat']);
-[status2, result] = system(['ls ' defaultPara.Fdir '/data/' Img2 '/' defaultPara.Wrlname '_' Img2 '_NonMono.mat']);
+status1 = ~isfile(fullfile(defaultPara.Fdir, 'data', Img1, [defaultPara.Wrlname '_' Img1 '_NonMono.mat']));
+status2 = ~isfile(fullfile(defaultPara.Fdir, 'data', Img2, [defaultPara.Wrlname '_' Img2 '_NonMono.mat']));
 if defaultPara.Flag.ReInference || status1 || status2
 	if ~defaultPara.Flag.PoseMatches
 		[Pair, Matches, fail] = LoadPoseMatch(defaultPara.Fdir, Img1, Img2);
+		if fail > 0
+			disp('LoadPoseMatch failed; End of Metric Reconstruction');
+			return;
+		end
 		Pair.matches = Matches;
 	end
      [defaultPara ImgInfo] = PairReInferenceSepRender(defaultPara, Pair, ImgInfo, defaultPara.Flag.FlagFirstPair);
@@ -115,8 +120,8 @@ if defaultPara.Flag.Refinement
 	% First to Occlusion detection
 	% time consuming about 5mins
 	disp('Start Surf Feature Point Occlusion detection');
-	[status, result] = system(['ls ' defaultPara.Fdir '/data/' Img1 '_' Img2 '_' defaultPara.PostFixStrAfter '_OccluDetect_Match.mat']);
-	if ~defaultPara.Flag.FlagPreloadOccluDetectMatches || status
+	occluMatchFile = fullfile(defaultPara.Fdir, 'data', [Img1 '_' Img2 '_' defaultPara.PostFixStrAfter '_OccluDetect_Match.mat']);
+	if ~defaultPara.Flag.FlagPreloadOccluDetectMatches || ~isfile(occluMatchFile)
 		s = warning('off');
 		[PointPix1 PointDepth1 FaceSetPickedIND1 POriReprojM1 FieldOccluPix1 OccluDist1 OccluedFaceSetIND1 OccluedFaceSetIDRemained1...
 		PointPix2 PointDepth2 FaceSetPickedIND2 POriReprojM2 FieldOccluPix2 OccluDist2 OccluedFaceSetIND2 OccluedFaceSetIDRemained2] = ...
@@ -137,20 +142,26 @@ if defaultPara.Flag.Refinement
 	end       
 	
 	% Define occlusion if OccluDist > CentainThreshold
+	valid1 = (OccluDist1 > 0) & (PointDepth1 > 0);
+	valid2 = (OccluDist2 > 0) & (PointDepth2 > 0);
 	if defaultPara.Flag.FlagRecipicalOccluDetection
-		Mask1 = PointDepth1./OccluDist1 > defaultPara.OcclusionRatioThre | OccluDist1./PointDepth1 > defaultPara.OcclusionRatioThre;
-		Mask2 = PointDepth2./OccluDist2 > defaultPara.OcclusionRatioThre | OccluDist2./PointDepth2 > defaultPara.OcclusionRatioThre;
+		Mask1 = false(size(OccluDist1));
+		Mask2 = false(size(OccluDist2));
+		Mask1(valid1) = PointDepth1(valid1)./OccluDist1(valid1) > defaultPara.OcclusionRatioThre | OccluDist1(valid1)./PointDepth1(valid1) > defaultPara.OcclusionRatioThre;
+		Mask2(valid2) = PointDepth2(valid2)./OccluDist2(valid2) > defaultPara.OcclusionRatioThre | OccluDist2(valid2)./PointDepth2(valid2) > defaultPara.OcclusionRatioThre;
 	else
-		Mask1 = PointDepth1./OccluDist1 > defaultPara.OcclusionRatioThre;%defaultPara.OccluDistThre;
-		Mask2 = PointDepth2./OccluDist2 > defaultPara.OcclusionRatioThre;%defaultPara.OccluDistThre;
+		Mask1 = false(size(OccluDist1));
+		Mask2 = false(size(OccluDist2));
+		Mask1(valid1) = PointDepth1(valid1)./OccluDist1(valid1) > defaultPara.OcclusionRatioThre;
+		Mask2(valid2) = PointDepth2(valid2)./OccluDist2(valid2) > defaultPara.OcclusionRatioThre;
 	end
 
 	% Second do Surf Features Matches given Occlusion infomation 
 	disp('Start Finding Surf Feature Point Occlusion Match');
-	[status, result] = system(['ls ' defaultPara.Fdir '/data/' Img1 '_' Img2 '_SurfOccluMatches.mat']);
-    if defaultPara.Flag.LoadStoragedSurfOccluMatches && ~status
-        load([defaultPara.Fdir '/data/' Img1 '_' Img2 '_SurfOccluMatches.mat']);
-        SurfMatches = matches;
+	surfOccluFile = fullfile(defaultPara.Fdir, 'data', [Img1 '_' Img2 '_SurfOccluMatches.mat']);
+    if defaultPara.Flag.LoadStoragedSurfOccluMatches && isfile(surfOccluFile)
+        loadedOcclu = load(surfOccluFile);
+        SurfMatches = loadedOcclu.matches;
     else
         [SurfMatches fail] = MatchPointsGivenOcclusion(defaultPara, ImgInfo(1), ImgInfo(2), ImgScale1, ImgScale2, ...
             Img1, Img2, Img1Index, Img2Index, ...
@@ -159,8 +170,9 @@ if defaultPara.Flag.Refinement
             POriReprojM2(:,Mask2), FieldOccluPix2(:,Mask2), FaceSetPickedIND2(:,Mask2), true );	
     end    
     if fail > 0		
-		disp('End of Metric Reconstruction');
-		return;
+		disp('Occlusion surf matching found no matches; continuing without SurfOccluMatches');
+		SurfMatches = [];
+		fail = 0;
     end
     
 	% 6. Pair-Wise Robust Pose and Match generation (Second time) given the new Occlusion Matches
@@ -172,26 +184,27 @@ if defaultPara.Flag.Refinement
 	% ===============
 	PriorPose.R = [Pair.R; Pair.R'];
 	PriorPose.T = [Pair.T; -Pair.R'*Pair.T];
-    [status, result] = system(['ls ' defaultPara.Fdir '/data/' Img1 '_' Img2 '_PairNew.mat']);
-    if ~defaultPara.Flag.loadStoragedPairNew || status
+    pairNewFile = fullfile(defaultPara.Fdir, 'data', [Img1 '_' Img2 '_PairNew.mat']);
+    if ~defaultPara.Flag.loadStoragedPairNew || ~isfile(pairNewFile)
         [PairNew fail]=TestWholePostMatch(defaultPara, ImgInfo(1), ImgInfo(2), PriorPose);
         if defaultPara.Flag.FlagStorageAfterPairNew           
-            save([defaultPara.Fdir '/data/' Img1 '_' Img2 '_PairNew.mat'],'PairNew','fail');
+            save(pairNewFile,'PairNew','fail');
         end
     else
-        load([defaultPara.Fdir '/data/' Img1 '_' Img2 '_PairNew.mat']);
+        load(pairNewFile);
     end    
     if fail > 0		
-		disp('End of Metric Reconstruction');
-		return;
+		disp('TestWholePostMatch did not improve pose; falling back to initial Pair pose.');
+		PairNew = Pair;
+		fail = 0;
     end
     
 	% Given PairNew info do Correlation Matches
 	% Need to detect Occlusion for Correlation matches
 	% time consuming about 5mins
 	disp('Start Ray Point Occlusion detection');
-	[status, result] = system(['ls ' defaultPara.Fdir '/data/' Img1 '_' Img2 '_' defaultPara.PostFixStrAfter '_OccluDetect_Ray.mat']);
-	if ~defaultPara.Flag.FlagPreloadOccluDetectRay || status
+	occluRayFile = fullfile(defaultPara.Fdir, 'data', [Img1 '_' Img2 '_' defaultPara.PostFixStrAfter '_OccluDetect_Ray.mat']);
+	if ~defaultPara.Flag.FlagPreloadOccluDetectRay || ~isfile(occluRayFile)
 		s = warning('off');
 		[PointPix1 PointDepth1 FaceSetPickedIND1 POriReprojM1 FieldOccluPix1 OccluDist1 OccluedFaceSetIND1 OccluedFaceSetIDRemained1...
 		PointPix2 PointDepth2 FaceSetPickedIND2 POriReprojM2 FieldOccluPix2 OccluDist2 OccluedFaceSetIND2 OccluedFaceSetIDRemained2] = ...
@@ -212,19 +225,25 @@ if defaultPara.Flag.Refinement
 	end       
 		
 	% Define occlusion if OccluDist > CentainThreshold
+	valid1 = (OccluDist1 > 0) & (PointDepth1 > 0);
+	valid2 = (OccluDist2 > 0) & (PointDepth2 > 0);
 	if defaultPara.Flag.FlagRecipicalOccluDetection
-		Mask1 = PointDepth1./OccluDist1 > defaultPara.OcclusionRatioThre | OccluDist1./PointDepth1 > defaultPara.OcclusionRatioThre;
-		Mask2 = PointDepth2./OccluDist2 > defaultPara.OcclusionRatioThre | OccluDist2./PointDepth2 > defaultPara.OcclusionRatioThre;
+		Mask1 = false(size(OccluDist1));
+		Mask2 = false(size(OccluDist2));
+		Mask1(valid1) = PointDepth1(valid1)./OccluDist1(valid1) > defaultPara.OcclusionRatioThre | OccluDist1(valid1)./PointDepth1(valid1) > defaultPara.OcclusionRatioThre;
+		Mask2(valid2) = PointDepth2(valid2)./OccluDist2(valid2) > defaultPara.OcclusionRatioThre | OccluDist2(valid2)./PointDepth2(valid2) > defaultPara.OcclusionRatioThre;
 	else
-		Mask1 = PointDepth1./OccluDist1 > defaultPara.OcclusionRatioThre;%defaultPara.OccluDistThre;
-		Mask2 = PointDepth2./OccluDist2 > defaultPara.OcclusionRatioThre;%defaultPara.OccluDistThre;
+		Mask1 = false(size(OccluDist1));
+		Mask2 = false(size(OccluDist2));
+		Mask1(valid1) = PointDepth1(valid1)./OccluDist1(valid1) > defaultPara.OcclusionRatioThre;
+		Mask2(valid2) = PointDepth2(valid2)./OccluDist2(valid2) > defaultPara.OcclusionRatioThre;
 	end
 
 	disp('Start Finding Ray Point Occlusion Match');
-	[status, result] = system(['ls ' defaultPara.Fdir '/data/' Img1 '_' Img2 '_CorrMatches.mat']);
-	if defaultPara.Flag.LoadCorrMatches && ~status
-		load([defaultPara.Fdir '/data/' Img1 '_' Img2 '_CorrMatches.mat']);
-		CorrMatches = Matches;
+	corrFile = fullfile(defaultPara.Fdir, 'data', [Img1 '_' Img2 '_CorrMatches.mat']);
+	if defaultPara.Flag.LoadCorrMatches && isfile(corrFile)
+		loadedCorr = load(corrFile);
+		CorrMatches = loadedCorr.Matches;
     else
         % debuging purpose ==========
         if Debug
@@ -250,33 +269,42 @@ if defaultPara.Flag.Refinement
 	end
 
 	% Remove redundant matches in SurfMatches & CorrMatches
-	Coeff = [ones(1, size(SurfMatches, 2)) zeros(1, size(CorrMatches, 2))];
 	AllMatches = [ SurfMatches CorrMatches];
-	[Inliers] = CleanMatch(AllMatches, Coeff);
-	[ReverseInliers] = CleanMatch(AllMatches([3 4 1 2], Inliers), Coeff(Inliers));
-	Inliers = Inliers(ReverseInliers);
-	AllMatches = AllMatches(:,Inliers);	
+	if ~isempty(AllMatches)
+		Coeff = [ones(1, size(SurfMatches, 2)) zeros(1, size(CorrMatches, 2))];
+		[Inliers] = CleanMatch(AllMatches, Coeff);
+		[ReverseInliers] = CleanMatch(AllMatches([3 4 1 2], Inliers), Coeff(Inliers));
+		Inliers = Inliers(ReverseInliers);
+		AllMatches = AllMatches(:,Inliers);
+	end
 
 	% triangulate depth and put into constrain for inference
+	PostFixStrAfter = 'NewPair';
 	if ~isempty(AllMatches)%
 		disp('Start Triangluation and Storage constrain for inference');
-		PostFixStrAfter = 'NewPair';
 		tempf1 = AllMatches(1:2,:);
 		tempf2 = AllMatches(3:4,:);
 		x_calib = [ inv(defaultPara.InrinsicK1)*[ tempf1; ones(1,size(tempf1,2))];...
 		inv(defaultPara.InrinsicK2)*[ tempf2; ones(1,size(tempf2,2))]];
-		[ lamda1 lamda2 Error] = triangulation( defaultPara, Pair.R, Pair.T, x_calib);
+		[ lamda1 lamda2 Error] = TriangulateDepth( defaultPara, PairNew.R, PairNew.T, x_calib);
 		% notice lamda re-scale to local model scale
 		lamda1 = lamda1./GlobalScale(1);
 		lamda2 = lamda2./GlobalScale(2);
 		% Storage the match result for later ReInference
-		AddMatch2Model(defaultPara, defaultPara.Wrlname, lamda1, AllMatches(1:2,:), ImgInfo(1), ImgScale1, Img1Index, Img2Index, PostFixStrAfter, Error);
-		AddMatch2Model(defaultPara, defaultPara.Wrlname, lamda2, AllMatches(3:4,:), ImgInfo(2), ImgScale2, Img2Index, Img1Index, PostFixStrAfter, Error);
+		ImgInfo(1).Model = AddMatch2Model(defaultPara, defaultPara.Wrlname, lamda1, AllMatches(1:2,:), ImgInfo(1), ImgScale1, Img1Index, Img2Index, PostFixStrAfter, Error);
+		ImgInfo(2).Model = AddMatch2Model(defaultPara, defaultPara.Wrlname, lamda2, AllMatches(3:4,:), ImgInfo(2), ImgScale2, Img2Index, Img1Index, PostFixStrAfter, Error);
 		% Storage the New Matches                   
 		if defaultPara.Flag.FlagRefinementDisp
 			disp('Storaging Occlusion Correlation Matches');
 			save([defaultPara.Fdir '/data/' Img1 '_' Img2 '_AllMatches.mat'],'AllMatches','Error');
 		end
+	else
+		model = ImgInfo(1).Model;
+		if ~isfield(model, 'ConstrainOccluMatch'), model.ConstrainOccluMatch = struct('RayMatche', {{}}, 'Depth_modified', {{}}, 'SupMatched', {{}}); end
+		save([defaultPara.Fdir '/data/' Img1 '/' defaultPara.Wrlname '_' Img1 '_' PostFixStrAfter '.mat'],'model');
+		model = ImgInfo(2).Model;
+		if ~isfield(model, 'ConstrainOccluMatch'), model.ConstrainOccluMatch = struct('RayMatche', {{}}, 'Depth_modified', {{}}, 'SupMatched', {{}}); end
+		save([defaultPara.Fdir '/data/' Img2 '/' defaultPara.Wrlname '_' Img2 '_' PostFixStrAfter '.mat'],'model');
 	end
 
 
@@ -304,12 +332,7 @@ if defaultPara.Flag.Refinement
 		WRLT = T;
 		WRLT(3) = -WRLT(3);% for Wrl (-) z component;
 		Scale = LoadModelStatus(defaultPara.Fdir, defaultPara.Wrlname, Img1, 'Scale');
- 		[status, result] = system(['ls ' Path]);
-		if status
-			BuildVrmlMetaModel(1, defaultPara.OutPutFolder, Path, InLinePath, Q, WRLT, repmat(Scale,3,1));
-		else
-			BuildVrmlMetaModel(0, defaultPara.OutPutFolder, Path, InLinePath, Q, WRLT, repmat(Scale,3,1));
-		end
+		BuildVrmlMetaModel(~isfile(Path), defaultPara.OutPutFolder, Path, InLinePath, Q, WRLT, repmat(Scale,3,1));
 		% ===============================
 
 		% For Img2 ===================================
@@ -317,9 +340,11 @@ if defaultPara.Flag.Refinement
 		% Data preparing and ReInfernece
 		Default.Wrlname{1} = [defaultPara.Wrlname '_' Img2 '_' PostFixStrAfter];   
 		load([defaultPara.Fdir '/data/' Img2 '/' defaultPara.Wrlname '_' Img2 '_' PostFixStrAfter '.mat']);
-		T = T + R*(-PairNew.R'*(PairNew.T/PairNew.DepthScale(1)*Scale ));
+		if ~isempty(PairNew.DepthScale) && PairNew.DepthScale(1) > 0
+			T = T + R*(-PairNew.R'*(PairNew.T/PairNew.DepthScale(1)*Scale ));
+			Scale = PairNew.DepthScale(2)/PairNew.DepthScale(1)*Scale;
+		end
 		R = R*PairNew.R';
-		Scale = PairNew.DepthScale(2)/PairNew.DepthScale(1)*Scale;
 		SingleImgReInference(defaultPara, model, Img2, GroundLevel, defaultPara.Wrlname, ...
 			R, T, Scale ,PostFixStrAfter);
 
@@ -332,15 +357,9 @@ if defaultPara.Flag.Refinement
 		end
 		WRLT = T;
 		WRLT(3) = -WRLT(3);% for Wrl (-) z component;
-		Scale = LoadModelStatus(defaultPara.Fdir, defaultPara.Wrlname, Img2, 'Scale');
- 		[status, result] = system(['ls ' Path]);
-		if status
-			BuildVrmlMetaModel(1, defaultPara.OutPutFolder, Path, InLinePath, Q, WRLT, repmat(Scale,3,1));
-		else
-			BuildVrmlMetaModel(0, defaultPara.OutPutFolder, Path, InLinePath, Q, WRLT, repmat(Scale,3,1));
-		end
+		BuildVrmlMetaModel(~isfile(Path), defaultPara.OutPutFolder, Path, InLinePath, Q, WRLT, repmat(Scale,3,1));
 		% Storge the New GlobalPose info of Img2
-		SaveModelSatus( defaultPara, defaultPara.Wrlname, {Img1,Img2}, GroundLevel, R, T, Scale, defaultPara.Flag.FlagFirstPair);
+		SaveModelSatus( defaultPara, defaultPara.Wrlname, {Img1,Img2}, GroundLevel, R, T, Scale, 0);
 		% ==============================
 	end
 end

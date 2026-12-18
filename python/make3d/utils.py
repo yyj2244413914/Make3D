@@ -62,8 +62,11 @@ def imresize(a, out_shape, mode='nearest'):
     H, W = a.shape[:2]
     Ho, Wo = out_shape
     if mode == 'nearest':
-        ii = np.minimum(np.floor((np.arange(Ho) + 0.5) * H / Ho).astype(np.int64), H - 1)
-        jj = np.minimum(np.floor((np.arange(Wo) + 0.5) * W / Wo).astype(np.int64), W - 1)
+        sy, sx = Ho / H, Wo / W
+        uy = np.arange(1, Ho + 1) / sy + 0.5 * (1.0 - 1.0 / sy)
+        ux = np.arange(1, Wo + 1) / sx + 0.5 * (1.0 - 1.0 / sx)
+        ii = np.clip(np.floor(uy + 0.5).astype(np.int64), 1, H) - 1
+        jj = np.clip(np.floor(ux + 0.5).astype(np.int64), 1, W) - 1
         return a[np.ix_(ii, jj)]
     # bilinear
     ys = np.clip((np.arange(Ho) + 0.5) * H / Ho - 0.5, 0.0, H - 1.0)
@@ -92,9 +95,72 @@ def imresize_labels(a, out_shape):
     """标签图（整数）的 'nearest' 下采样（与 MATLAB imresize 'nearest' 完全一致）。"""
     H, W = a.shape[:2]
     Ho, Wo = out_shape
-    ii = np.minimum(np.floor((np.arange(Ho) + 0.5) * H / Ho).astype(np.int64), H - 1)
-    jj = np.minimum(np.floor((np.arange(Wo) + 0.5) * W / Wo).astype(np.int64), W - 1)
+    sy, sx = Ho / H, Wo / W
+    uy = np.arange(1, Ho + 1) / sy + 0.5 * (1.0 - 1.0 / sy)
+    ux = np.arange(1, Wo + 1) / sx + 0.5 * (1.0 - 1.0 / sx)
+    ii = np.clip(np.floor(uy + 0.5).astype(np.int64), 1, H) - 1
+    jj = np.clip(np.floor(ux + 0.5).astype(np.int64), 1, W) - 1
     return a[np.ix_(ii, jj)]
+
+
+def mround(x):
+    """MATLAB round()：0.5 远离零四舍五入。"""
+    return np.floor(np.asarray(x) + 0.5).astype(np.int64)
+
+
+def _cubic_kernel(x):
+    """MATLAB imresize 的 Keys 三次卷积核（a=-0.5）。"""
+    absx = np.abs(x)
+    absx2 = absx * absx
+    absx3 = absx2 * absx
+    return ((1.5 * absx3 - 2.5 * absx2 + 1.0) * (absx <= 1.0)
+            + (-0.5 * absx3 + 2.5 * absx2 - 4.0 * absx + 2.0)
+            * ((absx > 1.0) & (absx <= 2.0)))
+
+
+def _resize_contributions(in_len, out_len, scale):
+    """matlab.images.internal.resize.contributions 的移植。
+
+    返回 (idx[k,:], w[k,:])：输出点 k 的输入像素索引（0 基）与归一化权重。
+    """
+    kernel_width = 4.0
+    if scale < 1.0:                       # MATLAB 默认开抗锯齿
+        kernel_width = kernel_width / scale
+        kernel_scale = scale
+    else:
+        kernel_scale = 1.0
+    u = np.arange(1, out_len + 1) / scale + 0.5 * (1.0 - 1.0 / scale)  # 1 基输入坐标
+    left = np.floor(u - kernel_width / 2.0)
+    P = int(np.ceil(kernel_width)) + 2
+    idx = left[:, None] + np.arange(P)[None, :] + 1     # 1 基输入索引
+    idx = np.clip(idx, 1, in_len).astype(np.int64)
+    w = _cubic_kernel(kernel_scale * (idx - u[:, None]))
+    w = w / w.sum(axis=1, keepdims=True)
+    return idx - 1, w
+
+
+def imresize_bicubic(a, out_shape):
+    """MATLAB imresize(a, [H W])（默认 bicubic、含抗锯齿）的移植。
+
+    与 MATLAB 一样先沿行（第 2 维）后沿列（第 1 维）可分卷积；uint8 输入按
+    MATLAB 语义四舍五入回 uint8。
+    """
+    a = np.asarray(a)
+    H, W = a.shape[:2]
+    Ho, Wo = out_shape
+    iy, wy = _resize_contributions(H, Ho, Ho / H)
+    ix, wx = _resize_contributions(W, Wo, Wo / W)
+    chs = [a] if a.ndim == 2 else [a[..., c] for c in range(a.shape[2])]
+    outs = []
+    for ch in chs:
+        ch = ch.astype(np.float64)
+        tmp = np.sum(wy[:, :, None] * ch[iy, :], axis=1)       # (Ho, W)
+        out = np.sum(wx[None, :, :] * tmp[:, ix], axis=2)      # (Ho, Wo)
+        outs.append(out)
+    out = np.stack(outs, axis=-1) if len(outs) > 1 else outs[0]
+    if a.dtype == np.uint8:
+        out = np.clip(np.floor(out + 0.5), 0, 255).astype(np.uint8)
+    return out
 
 
 def rgb2ycbcr(img):
@@ -152,7 +218,8 @@ def strel_diamond(r):
 
 
 def strel_octagon(r):
-    return strel_disk(r)  # r=3 时 octagon(3) 与 disk(3) 相同
+    y, x = np.mgrid[-r:r + 1, -r:r + 1]
+    return (np.abs(x) <= r) & (np.abs(y) <= r) & (np.abs(x) + np.abs(y) <= r + r // 3)
 
 
 def imdilate(binary, se):

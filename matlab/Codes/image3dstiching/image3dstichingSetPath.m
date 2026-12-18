@@ -39,44 +39,22 @@
 % This function setup all the nessesary initialization for all the process in 
 % image3dstiching folder or sub-folder
 
-% Set Path
-addpath(genpath('./'));
+% Set Path relative to this script's folder
+rootDir = fileparts(mfilename('fullpath'));
+codesDir = fileparts(rootDir);
 
-% Old function (should not be used anymore)
-%addpath(genpath('../multipleImages')); % Old function
+addpath(genpath(rootDir), '-begin');
 
-% general function
-addpath(genpath('../third_party/lightspeed')); % lightspeed
-addpath(genpath('../third_party/torr/')); % torr/
-addpath(genpath('../third_party/vlutil')); % vlutil
-addpath(genpath('../third_party/zisserman')); % zisserman
-addpath(genpath('../third_party/local_ext_mod')); % function to find Local min, max, nearest neighbour
-addpath(genpath('../third_party/fmatrix')); % function to do F estimation
+thirdPartyDirs = {
+    'lightspeed', 'torr', 'vlutil', 'zisserman', 'local_ext_mod', ...
+    'qtfm', 'missing-data', 'SURF-V1.0.8', 'kovesi', 'sba-1.3', ...
+    'opt', 'EdgeLinkLineSegFit', 'Rectification', 'Superpixels'
+};
+for k = 1:numel(thirdPartyDirs)
+    p = fullfile(codesDir, 'third_party', thirdPartyDirs{k});
+    if isfolder(p)
+        addpath(genpath(p), '-end');
+    end
+end
 
-% Quaternion toolbox
-addpath(genpath('../third_party/qtfm'));
-
-% Projective Reconstruction function
-addpath(genpath('../third_party/missing-dat')); %missing-data
-
-% feature matching function
-addpath(genpath('../third_party/SURF-V1.0.8')); % SURF
-addpath(genpath('../third_party/sift')); % SIFT
-addpath(genpath('../third_party/kovesi')); % Ransac
-
-% sfm function
-addpath(genpath('../third_party/sba-1.3')); % Non-linear solver (sparse Levenberg-Marquardt algorithm)
-
-% opt function
-addpath(genpath('../third_party/opt')); % OPT solver
-
-% LearningCode functions
-addpath(genpath('../LearningCode')); % learned depth and plane parameter functions
-% other need for LearningCode
-addpath(genpath('../third_party/EdgeLinkLineSegFit/')); % EdgeLinkLineSegFit/
-
-% image rectification 
-addpath(genpath('../third_party/RectifKitE'));
-
-% Fast 2D normalized cross-corrleation
-addpath(genpath('../third_party/normxc_cpp/')); % normxc_cpp/
+addpath(genpath(fullfile(codesDir, 'LearningCode')), '-end');

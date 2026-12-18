@@ -44,15 +44,29 @@ function [ CombinePara OccluPointDepth] = SolveOccluPoint(TriPoints, Ray)
 % OccluPointDepth = alpha
 % CombinePara = [a; b; c]
 
-A = [ [TriPoints -Ray];[ones(1,3) 0]];
-if rcond(A) < 1e-16;
-	CombinePara = repmat(-Inf,3,1);
+% Analytical Moller-Trumbore ray-triangle intersection (ray origin [0;0;0]):
+% Solve a*P1 + b*P2 + c*P3 = alpha*Ray, a+b+c = 1
+P1 = TriPoints(:, 1);
+e1 = TriPoints(:, 2) - P1;
+e2 = TriPoints(:, 3) - P1;
+rx = Ray(1); ry = Ray(2); rz = Ray(3);
+hx = ry*e2(3) - rz*e2(2);
+hy = rz*e2(1) - rx*e2(3);
+hz = rx*e2(2) - ry*e2(1);
+detv = e1(1)*hx + e1(2)*hy + e1(3)*hz;
+if abs(detv) < 1e-12
+	CombinePara = [-Inf; -Inf; -Inf];
 	OccluPointDepth = 0;
 	return;
 end
-AllVariables = A\[zeros(3,1); 1];
-
-CombinePara = AllVariables(1:3);
-OccluPointDepth = AllVariables(4);
+invDet = 1.0 / detv;
+qx = -P1(2)*e1(3) + P1(3)*e1(2);
+qy = -P1(3)*e1(1) + P1(1)*e1(3);
+qz = -P1(1)*e1(2) + P1(2)*e1(1);
+b = -(P1(1)*hx + P1(2)*hy + P1(3)*hz) * invDet;
+c = (rx*qx + ry*qy + rz*qz) * invDet;
+a = 1.0 - b - c;
+CombinePara = [a; b; c];
+OccluPointDepth = (e2(1)*qx + e2(2)*qy + e2(3)*qz) * invDet;
 
 return;

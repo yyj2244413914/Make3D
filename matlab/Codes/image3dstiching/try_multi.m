@@ -1,18 +1,32 @@
-% 官方多图重建入口试跑脚本（Windows/PowerShell）
-% 用法: matlab -batch "run('E:\Make3D\matlab\Codes\image3dstiching\try_multi.m')"
-%
-% 注意：这是官方 2007 年的原始入口，未做任何修补 —— 预期会报错
-%（详见 docs/image3dstiching_analysis.md 的 bug 清单）。本脚本只用于观察原始行为。
+% Windows MATLAB 多图重建试跑脚本（已适配 R2024a + Win64 原生工具链）
+% 用法（PowerShell）:
+%   D:\MatLab\bin\matlab.exe -batch "run('e:\一些论文\Make3D\matlab\Codes\image3dstiching\try_multi.m')"
 
-cd(fileparts(mfilename('fullpath')));
+rootDir = fileparts(mfilename('fullpath'));
+cd(rootDir);
 
-image3dstichingSetPath      % 加路径（部分目录不存在会出无害警告）
+image3dstichingSetPath;
 
-FlagSetupTestPairNew;       % 生成 Flag 结构（脚本，写入当前工作区）
+% 准备测试数据：将 python/input/test1~test3.jpg 放入 Data/mytest/jpg/（若尚未存在）
+Fdir = fullfile(rootDir, 'Data', 'mytest');
+jpgDir = fullfile(Fdir, 'jpg');
+if ~isfolder(jpgDir)
+    mkdir(jpgDir);
+end
+sampleSrcDir = fullfile(rootDir, '..', '..', '..', 'python', 'input');
+sampleNames = {'test1.jpg', 'test2.jpg', 'test3.jpg'};
+for k = 1:numel(sampleNames)
+    dstFile = fullfile(jpgDir, sampleNames{k});
+    srcFile = fullfile(sampleSrcDir, sampleNames{k});
+    if ~isfile(dstFile) && isfile(srcFile)
+        copyfile(srcFile, dstFile);
+    end
+end
 
-Fdir = 'E:\Make3D\matlab\Codes\image3dstiching\Data\mytest';   % 数据集目录
-Stiching3dParameterSetup;   % 生成 defaultPara（脚本，依赖上面两个变量）
+FlagSetup;
+Stiching3dParameterSetup;
 
-main(Fdir, {'img1', 'img2'}, 'Test', defaultPara);   % 官方主入口
+% 运行两对连续视角拼接：test1 -> test2, test2 -> test3
+main(Fdir, {'test1', 'test2'; 'test2', 'test3'}, 'Test', defaultPara);
 
 fprintf('TRY DONE\n');

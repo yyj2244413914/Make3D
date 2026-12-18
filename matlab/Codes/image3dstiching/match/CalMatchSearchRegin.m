@@ -84,8 +84,8 @@ tempMax(markMinBigerOneDepthCa2) = tempDepth_zero_ca2(markMinBigerOneDepthCa2);%
 tempMin(markMinBigerOneDepthCa2) = tempDepth_one_ca2(markMinBigerOneDepthCa2); % NaN indicator of outliers
 MaxD1(mark0_1) = tempMax;
 MinD1(mark0_1) = tempMin;
-MaxD1(mark) = min(D1(mark)*MaxRatio,defaultPara.FarestDist);%Min529 new
-MinD1(mark) = max(D1(mark)*MinRatio,defaultPara.Closestdist);%Min529 new
+MaxD1(~mark) = min(D1(~mark)*MaxRatio,defaultPara.FarestDist);%Min529 new
+MinD1(~mark) = max(D1(~mark)*MinRatio,defaultPara.Closestdist);%Min529 new
 
 
 tempDepth_one_ca2 = Depth_one_ca2(mark1_0);
@@ -196,8 +196,8 @@ tempMax(markMinBigerOneDepthCa2) = tempDepth_zero_ca2(markMinBigerOneDepthCa2);%
 tempMin(markMinBigerOneDepthCa2) = tempDepth_one_ca2(markMinBigerOneDepthCa2);%NaN; % indicator of outliers
 MaxD2(mark0_1) = tempMax;
 MinD2(mark0_1) = tempMin;
-MaxD2(mark) = min(D2(mark)*MaxRatio,defaultPara.FarestDist);%Min529 new
-MinD2(mark) = max(D2(mark)*MinRatio,defaultPara.Closestdist);%Min529 new
+MaxD2(~mark) = min(D2(~mark)*MaxRatio,defaultPara.FarestDist);%Min529 new
+MinD2(~mark) = max(D2(~mark)*MinRatio,defaultPara.Closestdist);%Min529 new
 
 tempDepth_one_ca2 = Depth_one_ca2(mark1_0);
 tempDepth_zero_ca2 = Depth_zero_ca2(mark1_0);

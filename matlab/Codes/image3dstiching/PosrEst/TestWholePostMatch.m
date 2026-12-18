@@ -51,6 +51,7 @@ Img1 = ImgInfo1.ExifInfo.IDName;
 Img2 = ImgInfo2.ExifInfo.IDName;
 I1=imreadbw([defaultPara.Fdir '/pgm/' Img1 '.pgm']); % function from sift
 I2=imreadbw([defaultPara.Fdir '/pgm/' Img2 '.pgm']); % function from sift
+defaultPara = ScaleIntrinsicsForImage(defaultPara, I1, I2);
 % ------------------------------------------------
 
 % Combine Both Initial SurfMatches and the OccluSurfMatches -------------------------
@@ -69,13 +70,19 @@ if isempty(f1)
 end
 
 % 2) load OccluSurfMatches
-[f1, f2, OccluedMatches] = readSurfMatches(Img1, Img2, defaultPara.Fdir, [ defaultPara.Type 'OccluDense'], 1, 1, 3);% need UniqueRatio//Min jobs
-UniqueRatio = OccluedMatches(3,:);
-%UniqueRatio = min(UniqueRatio,defaultPara.MaxUniqueRatio);
-Ptr = UniqueRatio > defaultPara.MaxUniqueRatio;
-UniqueRatio(Ptr) = Inf;%defaultPara.MaxUniqueRatio;
-
-OccluedMatches = OccluedMatches(1:2,:);
+[f1_occ, f2_occ, OccluedMatches] = readSurfMatches(Img1, Img2, defaultPara.Fdir, [ defaultPara.Type 'OccluDense'], 1, 1, 3);% need UniqueRatio//Min jobs
+if ~isempty(f1_occ) && ~isempty(f2_occ)
+	f1 = f1_occ;
+	f2 = f2_occ;
+end
+if isempty(OccluedMatches)
+	UniqueRatio = [];
+else
+	UniqueRatio = OccluedMatches(3,:);
+	Ptr = UniqueRatio > defaultPara.MaxUniqueRatio;
+	UniqueRatio(Ptr) = defaultPara.MaxUniqueRatio;
+	OccluedMatches = OccluedMatches(1:2,:);
+end
 if false
 	disp('use CleanMatches');
 	matches = Matches;
@@ -90,14 +97,21 @@ else
 	disp('Number of Occlumatches used')
 	size( OccluedMatches,2)
 
-	% removing initial matches that inconsistent with OccluedMatches
-	[c i] = intersect( matches(1,:), OccluedMatches(1,:));
-	matches(:,i) = [];
-	[c i] = intersect( matches(2,:), OccluedMatches(2,:));
-	matches(:,i) = [];
-
-	NumInitialMatches = size(matches, 2);
-	matches = [matches OccluedMatches];
+	if ~isempty(OccluedMatches)
+		% removing initial matches that inconsistent with OccluedMatches
+		if ~isempty(matches)
+			[c i] = intersect( matches(1,:), OccluedMatches(1,:));
+			matches(:,i) = [];
+		end
+		if ~isempty(matches)
+			[c i] = intersect( matches(2,:), OccluedMatches(2,:));
+			matches(:,i) = [];
+		end
+		NumInitialMatches = size(matches, 2);
+		matches = [matches OccluedMatches];
+	else
+		NumInitialMatches = size(matches, 2);
+	end
 	if isempty(matches)
 	   disp('Zeros Surf matches');
 	   fail = 1;
@@ -107,7 +121,9 @@ else
 	% 3) Construct Prior Dist for All matches
 	NMatches = size(matches, 2);
 	PriorDist = ones(1, NMatches);
-	PriorDist( (NumInitialMatches+1):end) = UniqueRatio;
+	if ~isempty(UniqueRatio) && length(UniqueRatio) == (NMatches - NumInitialMatches)
+		PriorDist( (NumInitialMatches+1):end) = UniqueRatio;
+	end
 	% 4) RANSAC 
 	disp('Number of matches used')
 	
@@ -126,7 +142,9 @@ else
 	kurtosisValue =kurtosis(SampsonDist');
 
 	[F0, inliers, NewDist, fail, ind]=GeneralRansac(defaultPara, f1, f2, matches, [], [], kurtosisValue', 8);
-	figure(100); plotmatches(I1,I2,f1, f2,matches(:,inliers), 'Stacking', 'h', 'Interactive', 3);
+	if defaultPara.Flag.FlagDisp
+		figure(100); plotmatches(I1,I2,f1, f2,matches(:,inliers), 'Stacking', 'h', 'Interactive', 3);
+	end
 	matches = matches(:,inliers); % accept the pruning result
 	if isempty(matches)
 	   disp('Zeros After Ransac matches');
@@ -167,13 +185,18 @@ X_obj = (X_obj_1+X_obj_2)/2;
 
 % 2) 
 [R T X_obj_BA X_im_BA dist1_BA dist2_BA]=SparseBAWraper(defaultPara, R0(1:3,:), T0(1:3), [f1(:,matches(1,:)); f2(:,matches(2,:))], X_obj, [ ImgInfo1 ImgInfo2], 1);
+if all(isnan( dist1_BA)) || isempty(R) || any(isnan(R(:))) || any(isnan(T(:))) || norm(T) < 1e-6
+    R = R0(1:3,:);
+    T = T0(1:3);
+    X_im_BA = [f1(:,matches(1,:)); f2(:,matches(2,:))];
+end
 if false % Min Modified for not pruning using BundleAdjustment
 	if all(isnan( dist1_BA)) || isempty(R) || any(isnan(R(:)))
 		disp('BA failed');
 		fail = 3;
 		return;
 	end
-	while length(X_im_BA) >= defaultPara.MinimumNumMatches
+	while size(X_im_BA, 2) >= defaultPara.MinimumNumMatches
 		disp('BundleAdjClean')
 	    outlier_thre1 = prctile(dist1_BA,90);
 	    outlier_thre2 = prctile(dist2_BA,90);
@@ -207,9 +230,22 @@ end
 % modified the x_calib
 tempf1 = X_im_BA(1:2,:);
 tempf2 = X_im_BA(3:4,:);
-x_calib = [ inv(defaultPara.InrinsicK1)*[ tempf1; ones(1,length(tempf1))];...
-             inv(defaultPara.InrinsicK2)*[ tempf2; ones(1,length(tempf2))]];
-[ lamda1 lamda2 Error] = triangulation( defaultPara, R, T, x_calib);
+x_calib = [ inv(defaultPara.InrinsicK1)*[ tempf1; ones(1,size(tempf1,2))];...
+             inv(defaultPara.InrinsicK2)*[ tempf2; ones(1,size(tempf2,2))]];
+[ lamda1 lamda2 Error] = TriangulateDepth( defaultPara, R, T, x_calib);
+validTri = isfinite(lamda1) & isfinite(lamda2) & (lamda1 > 0.05) & (lamda2 > 0.05) & isfinite(Error);
+if nnz(validTri) < 8
+    x_calib = [ inv(defaultPara.InrinsicK1)*[ f1(:,matches(1,:)); ones(1,size(matches,2))];...
+                inv(defaultPara.InrinsicK2)*[ f2(:,matches(2,:)); ones(1,size(matches,2))]];
+    R = R0(1:3,:);
+    T = T0(1:3);
+    [ lamda1 lamda2 Error] = TriangulateDepth( defaultPara, R, T, x_calib);
+    validTri = isfinite(lamda1) & isfinite(lamda2) & (lamda1 > 0.05) & (lamda2 > 0.05) & isfinite(Error);
+end
+matches = matches(:, validTri);
+lamda1 = lamda1(validTri);
+lamda2 = lamda2(validTri);
+x_calib = x_calib(:, validTri);
 % Clean outlier triangulated depth
 %LamdaOutlier = lamda1 > 1000 | lamda1 <1;
 %matches(:,LamdaOutlier) = [];

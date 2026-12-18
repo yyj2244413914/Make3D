@@ -3,3 +3,4 @@ scipy
 scikit-image
 pillow
 matplotlib
+opencv-python

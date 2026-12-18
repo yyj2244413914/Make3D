@@ -70,7 +70,7 @@ Scale = Pair.DepthScale(2)/Pair.DepthScale(1)*UniScale;
 % 1) Triangulated Depth
 x_calib = [ inv(defaultPara.InrinsicK1)*[ Pair.Xim(1:2,:); ones(1, NumMatches)];...
 	      inv(defaultPara.InrinsicK2)*[ Pair.Xim(3:4,:); ones(1, NumMatches)]];
-[ TriDepth1 TriDepth2] = triangulation( defaultPara, Pair.R, Pair.T, x_calib);
+[ TriDepth1 TriDepth2] = TriangulateDepth( defaultPara, Pair.R, Pair.T, x_calib);
 %TriDepth1 = Pair.lamda(1);
 %TriDepth2 = Pair.lamda(2);
 RayNormfactor1 = sqrt( sum(x_calib(1:3,:).^2,1));

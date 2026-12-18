@@ -36,7 +36,7 @@
 % *  permissions and limitations under the License.
 % *
 % */
-function [] = OcclusionRemoveRefineMent(defaultPara, Wrlname, PairList, PostFixStrAfter, Type)
+function [] = OcclusionSurfMaches(defaultPara, Wrlname, PairList, PostFixStrAfter, Type)
 
 % This function do three thing
 % 1) detect the occlusion from the current model

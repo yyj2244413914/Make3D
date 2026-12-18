@@ -19,9 +19,16 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
 #include <math.h>
 #include <float.h>
+
+#if defined(_WIN64) || defined(SBA_LAPACK_ILP64)
+typedef ptrdiff_t sba_lapack_int;
+#else
+typedef int sba_lapack_int;
+#endif
 
 /* inline */
 #ifdef _MSC_VER
@@ -42,37 +49,37 @@
 /* declarations of LAPACK routines employed */
 
 /* QR decomposition */
-extern int F77_FUNC(dgeqrf)(int *m, int *n, double *a, int *lda, double *tau, double *work, int *lwork, int *info);
-extern int F77_FUNC(dorgqr)(int *m, int *n, int *k, double *a, int *lda, double *tau, double *work, int *lwork, int *info);
+extern int F77_FUNC(dgeqrf)(sba_lapack_int *m, sba_lapack_int *n, double *a, sba_lapack_int *lda, double *tau, double *work, sba_lapack_int *lwork, sba_lapack_int *info);
+extern int F77_FUNC(dorgqr)(sba_lapack_int *m, sba_lapack_int *n, sba_lapack_int *k, double *a, sba_lapack_int *lda, double *tau, double *work, sba_lapack_int *lwork, sba_lapack_int *info);
 
 /* solution of triangular system */
-extern int F77_FUNC(dtrtrs)(char *uplo, char *trans, char *diag, int *n, int *nrhs, double *a, int *lda, double *b, int *ldb, int *info);
+extern int F77_FUNC(dtrtrs)(char *uplo, char *trans, char *diag, sba_lapack_int *n, sba_lapack_int *nrhs, double *a, sba_lapack_int *lda, double *b, sba_lapack_int *ldb, sba_lapack_int *info);
 
 /* cholesky decomposition, matrix inversion */
-extern int F77_FUNC(dpotf2)(char *uplo, int *n, double *a, int *lda, int *info);
-extern int F77_FUNC(dpotrf)(char *uplo, int *n, double *a, int *lda, int *info); /* block version of dpotf2 */
-extern int F77_FUNC(dpotri)(char *uplo, int *n, double *a, int *lda, int *info);
+extern int F77_FUNC(dpotf2)(char *uplo, sba_lapack_int *n, double *a, sba_lapack_int *lda, sba_lapack_int *info);
+extern int F77_FUNC(dpotrf)(char *uplo, sba_lapack_int *n, double *a, sba_lapack_int *lda, sba_lapack_int *info); /* block version of dpotf2 */
+extern int F77_FUNC(dpotri)(char *uplo, sba_lapack_int *n, double *a, sba_lapack_int *lda, sba_lapack_int *info);
 
 /* LU decomposition, linear system solution and matrix inversion */
-extern int F77_FUNC(dgetrf)(int *m, int *n, double *a, int *lda, int *ipiv, int *info);
-extern int F77_FUNC(dgetrs)(char *trans, int *n, int *nrhs, double *a, int *lda, int *ipiv, double *b, int *ldb, int *info);
-extern int F77_FUNC(dgetri)(int *n, double *a, int *lda, int *ipiv, double *work, int *lwork, int *info);
+extern int F77_FUNC(dgetrf)(sba_lapack_int *m, sba_lapack_int *n, double *a, sba_lapack_int *lda, sba_lapack_int *ipiv, sba_lapack_int *info);
+extern int F77_FUNC(dgetrs)(char *trans, sba_lapack_int *n, sba_lapack_int *nrhs, double *a, sba_lapack_int *lda, sba_lapack_int *ipiv, double *b, sba_lapack_int *ldb, sba_lapack_int *info);
+extern int F77_FUNC(dgetri)(sba_lapack_int *n, double *a, sba_lapack_int *lda, sba_lapack_int *ipiv, double *work, sba_lapack_int *lwork, sba_lapack_int *info);
 
 /* SVD */
-extern int F77_FUNC(dgesvd)(char *jobu, char *jobvt, int *m, int *n,
-           double *a, int *lda, double *s, double *u, int *ldu,
-           double *vt, int *ldvt, double *work, int *lwork,
-           int *info);
+extern int F77_FUNC(dgesvd)(char *jobu, char *jobvt, sba_lapack_int *m, sba_lapack_int *n,
+           double *a, sba_lapack_int *lda, double *s, double *u, sba_lapack_int *ldu,
+           double *vt, sba_lapack_int *ldvt, double *work, sba_lapack_int *lwork,
+           sba_lapack_int *info);
 
 /* lapack 3.0 routine, faster than dgesvd() */
-extern int F77_FUNC(dgesdd)(char *jobz, int *m, int *n, double *a, int *lda,
-           double *s, double *u, int *ldu, double *vt, int *ldvt,
-           double *work, int *lwork, int *iwork, int *info);
+extern int F77_FUNC(dgesdd)(char *jobz, sba_lapack_int *m, sba_lapack_int *n, double *a, sba_lapack_int *lda,
+           double *s, double *u, sba_lapack_int *ldu, double *vt, sba_lapack_int *ldvt,
+           double *work, sba_lapack_int *lwork, sba_lapack_int *iwork, sba_lapack_int *info);
 
 
 /* Bunch-Kaufman factorization of a real symmetric matrix A and solution of linear systems */
-extern int F77_FUNC(dsytrf)(char *uplo, int *n, double *a, int *lda, int *ipiv, double *work, int *lwork, int *info);
-extern int F77_FUNC(dsytrs)(char *uplo, int *n, int *nrhs, double *a, int *lda, int *ipiv, double *b, int *ldb, int *info);
+extern int F77_FUNC(dsytrf)(char *uplo, sba_lapack_int *n, double *a, sba_lapack_int *lda, sba_lapack_int *ipiv, double *work, sba_lapack_int *lwork, sba_lapack_int *info);
+extern int F77_FUNC(dsytrs)(char *uplo, sba_lapack_int *n, sba_lapack_int *nrhs, double *a, sba_lapack_int *lda, sba_lapack_int *ipiv, double *b, sba_lapack_int *ldb, sba_lapack_int *info);
 
 
 /*
@@ -100,7 +107,7 @@ static int buf_sz=0;
 double *a, *qtb, *r, *tau, *work;
 int a_sz, qtb_sz, r_sz, tau_sz, tot_sz;
 register int i, j;
-int info, worksz, nrhs=1;
+sba_lapack_int ml=(sba_lapack_int)m, info, worksz, nrhs=1;
 register double sum;
    
     /* calculate required memory size */
@@ -108,8 +115,8 @@ register double sum;
     qtb_sz=m;
     r_sz=m*m; /* only the upper triangular part really needed */
     tau_sz=m;
-    worksz=3*m; /* this is probably too much */
-    tot_sz=a_sz + qtb_sz + r_sz + tau_sz + worksz;
+    worksz=3*ml; /* this is probably too much */
+    tot_sz=a_sz + qtb_sz + r_sz + tau_sz + (int)worksz;
 
     if(tot_sz>buf_sz){ /* insufficient memory, allocate a "big" memory chunk at once */
       if(buf) free(buf); /* free previously allocated memory */
@@ -137,15 +144,15 @@ register double sum;
     work=tau+tau_sz;
 
   /* QR decomposition of A */
-  F77_FUNC(dgeqrf)((int *)&m, (int *)&m, a, (int *)&m, tau, work, (int *)&worksz, (int *)&info);
+  F77_FUNC(dgeqrf)(&ml, &ml, a, &ml, tau, work, &worksz, &info);
   /* error treatment */
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dgeqrf in sba_Axb_QR()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dgeqrf in sba_Axb_QR()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "Unknown LAPACK error %d for dgeqrf in sba_Axb_QR()\n", info);
+      fprintf(stderr, "Unknown LAPACK error %d for dgeqrf in sba_Axb_QR()\n", (int)info);
       return 0;
     }
   }
@@ -155,14 +162,14 @@ register double sum;
     r[i]=a[i];
 
   /* compute Q using the elementary reflectors computed by the above decomposition */
-  F77_FUNC(dorgqr)((int *)&m, (int *)&m, (int *)&m, a, (int *)&m, tau, work, (int *)&worksz, (int *)&info);
+  F77_FUNC(dorgqr)(&ml, &ml, &ml, a, &ml, tau, work, &worksz, &info);
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dorgqr in sba_Axb_QR()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dorgqr in sba_Axb_QR()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "Unknown LAPACK error (%d) in sba_Axb_QR()\n", info);
+      fprintf(stderr, "Unknown LAPACK error (%d) in sba_Axb_QR()\n", (int)info);
       return 0;
     }
   }
@@ -175,15 +182,15 @@ register double sum;
   }
 
   /* solve the linear system R x = Q^t b */
-  F77_FUNC(dtrtrs)("U", "N", "N", (int *)&m, (int *)&nrhs, r, (int *)&m, qtb, (int *)&m, &info);
+  F77_FUNC(dtrtrs)("U", "N", "N", &ml, &nrhs, r, &ml, qtb, &ml, &info);
   /* error treatment */
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dtrtrs in sba_Axb_QR()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dtrtrs in sba_Axb_QR()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "LAPACK error: the %d-th diagonal element of A is zero (singular matrix) in sba_Axb_QR()\n", info);
+      fprintf(stderr, "LAPACK error: the %d-th diagonal element of A is zero (singular matrix) in sba_Axb_QR()\n", (int)info);
       return 0;
     }
   }
@@ -222,15 +229,15 @@ static int buf_sz=0;
 double *a, *atb, *tau, *work;
 int a_sz, atb_sz, tau_sz, tot_sz;
 register int i, j;
-int info, worksz, nrhs=1;
+sba_lapack_int ml=(sba_lapack_int)m, info, worksz, nrhs=1;
 register double sum;
    
     /* calculate required memory size */
     a_sz=(iscolmaj)? 0 : m*m;
     atb_sz=m;
     tau_sz=m;
-    worksz=3*m; /* this is probably too much */
-    tot_sz=a_sz + atb_sz + tau_sz + worksz;
+    worksz=3*ml; /* this is probably too much */
+    tot_sz=a_sz + atb_sz + tau_sz + (int)worksz;
 
     if(tot_sz>buf_sz){ /* insufficient memory, allocate a "big" memory chunk at once */
       if(buf) free(buf); /* free previously allocated memory */
@@ -264,15 +271,15 @@ register double sum;
   }
 
   /* QR decomposition of A */
-  F77_FUNC(dgeqrf)((int *)&m, (int *)&m, a, (int *)&m, tau, work, (int *)&worksz, (int *)&info);
+  F77_FUNC(dgeqrf)(&ml, &ml, a, &ml, tau, work, &worksz, &info);
   /* error treatment */
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dgeqrf in sba_Axb_QRnoQ()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dgeqrf in sba_Axb_QRnoQ()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "Unknown LAPACK error %d for dgeqrf in sba_Axb_QRnoQ()\n", info);
+      fprintf(stderr, "Unknown LAPACK error %d for dgeqrf in sba_Axb_QRnoQ()\n", (int)info);
       return 0;
     }
   }
@@ -280,29 +287,29 @@ register double sum;
   /* R is stored in the upper triangular part of a */
 
   /* solve the linear system R^T y = A^t b */
-  F77_FUNC(dtrtrs)("U", "T", "N", (int *)&m, (int *)&nrhs, a, (int *)&m, atb, (int *)&m, &info);
+  F77_FUNC(dtrtrs)("U", "T", "N", &ml, &nrhs, a, &ml, atb, &ml, &info);
   /* error treatment */
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dtrtrs in sba_Axb_QRnoQ()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dtrtrs in sba_Axb_QRnoQ()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "LAPACK error: the %d-th diagonal element of A is zero (singular matrix) in sba_Axb_QRnoQ()\n", info);
+      fprintf(stderr, "LAPACK error: the %d-th diagonal element of A is zero (singular matrix) in sba_Axb_QRnoQ()\n", (int)info);
       return 0;
     }
   }
 
   /* solve the linear system R x = y */
-  F77_FUNC(dtrtrs)("U", "N", "N", (int *)&m, (int *)&nrhs, a, (int *)&m, atb, (int *)&m, &info);
+  F77_FUNC(dtrtrs)("U", "N", "N", &ml, &nrhs, a, &ml, atb, &ml, &info);
   /* error treatment */
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dtrtrs in sba_Axb_QRnoQ()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dtrtrs in sba_Axb_QRnoQ()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "LAPACK error: the %d-th diagonal element of A is zero (singular matrix) in sba_Axb_QRnoQ()\n", info);
+      fprintf(stderr, "LAPACK error: the %d-th diagonal element of A is zero (singular matrix) in sba_Axb_QRnoQ()\n", (int)info);
       return 0;
     }
   }
@@ -341,7 +348,7 @@ static int buf_sz=0;
 double *a, *b;
 int a_sz, b_sz, tot_sz;
 register int i, j;
-int info, nrhs=1;
+sba_lapack_int ml=(sba_lapack_int)m, info, nrhs=1;
    
     /* calculate required memory size */
     a_sz=(iscolmaj)? 0 : m*m;
@@ -377,44 +384,44 @@ int info, nrhs=1;
     }
 
   /* Cholesky decomposition of A */
-  //F77_FUNC(dpotf2)("U", (int *)&m, a, (int *)&m, (int *)&info);
-  F77_FUNC(dpotrf)("U", (int *)&m, a, (int *)&m, (int *)&info);
+  //F77_FUNC(dpotf2)("U", &ml, a, &ml, &info);
+  F77_FUNC(dpotrf)("U", &ml, a, &ml, &info);
   /* error treatment */
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dpotf2/dpotrf in sba_Axb_Chol()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dpotf2/dpotrf in sba_Axb_Chol()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "LAPACK error: the leading minor of order %d is not positive definite,\nthe factorization could not be completed for dpotf2/dpotrf in sba_Axb_Chol()\n", info);
+      fprintf(stderr, "LAPACK error: the leading minor of order %d is not positive definite,\nthe factorization could not be completed for dpotf2/dpotrf in sba_Axb_Chol()\n", (int)info);
       return 0;
     }
   }
 
   /* solve the linear system U^T y = b */
-  F77_FUNC(dtrtrs)("U", "T", "N", (int *)&m, (int *)&nrhs, a, (int *)&m, b, (int *)&m, &info);
+  F77_FUNC(dtrtrs)("U", "T", "N", &ml, &nrhs, a, &ml, b, &ml, &info);
   /* error treatment */
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dtrtrs in sba_Axb_Chol()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dtrtrs in sba_Axb_Chol()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "LAPACK error: the %d-th diagonal element of A is zero (singular matrix) in sba_Axb_Chol()\n", info);
+      fprintf(stderr, "LAPACK error: the %d-th diagonal element of A is zero (singular matrix) in sba_Axb_Chol()\n", (int)info);
       return 0;
     }
   }
 
   /* solve the linear system U x = y */
-  F77_FUNC(dtrtrs)("U", "N", "N", (int *)&m, (int *)&nrhs, a, (int *)&m, b, (int *)&m, &info);
+  F77_FUNC(dtrtrs)("U", "N", "N", &ml, &nrhs, a, &ml, b, &ml, &info);
   /* error treatment */
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dtrtrs in sba_Axb_Chol()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dtrtrs in sba_Axb_Chol()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "LAPACK error: the %d-th diagonal element of A is zero (singular matrix) in sba_Axb_Chol()\n", info);
+      fprintf(stderr, "LAPACK error: the %d-th diagonal element of A is zero (singular matrix) in sba_Axb_Chol()\n", (int)info);
       return 0;
     }
   }
@@ -452,14 +459,14 @@ static int buf_sz=0;
 
 int a_sz, ipiv_sz, b_sz, tot_sz;
 register int i, j;
-int info, *ipiv, nrhs=1;
+sba_lapack_int ml=(sba_lapack_int)m, info, *ipiv, nrhs=1;
 double *a, *b;
    
     /* calculate required memory size */
     ipiv_sz=m;
     a_sz=(iscolmaj)? 0 : m*m;
     b_sz=(iscolmaj)? 0 : m;
-    tot_sz=ipiv_sz*sizeof(int) + (a_sz + b_sz)*sizeof(double);
+    tot_sz=ipiv_sz*(int)sizeof(sba_lapack_int) + (a_sz + b_sz)*(int)sizeof(double);
 
     if(tot_sz>buf_sz){ /* insufficient memory, allocate a "big" memory chunk at once */
       if(buf) free(buf); /* free previously allocated memory */
@@ -472,7 +479,7 @@ double *a, *b;
       }
     }
 
-    ipiv=(int *)buf;
+    ipiv=(sba_lapack_int *)buf;
     if(!iscolmaj){
     	a=(double *)(ipiv + ipiv_sz);
     	b=a+a_sz;
@@ -491,10 +498,10 @@ double *a, *b;
     }
 
   /* LU decomposition for A */
-	F77_FUNC(dgetrf)((int *)&m, (int *)&m, a, (int *)&m, ipiv, (int *)&info);  
+	F77_FUNC(dgetrf)(&ml, &ml, a, &ml, ipiv, &info);  
 	if(info!=0){
 		if(info<0){
-			fprintf(stderr, "argument %d of dgetrf illegal in sba_Axb_LU()\n", -info);
+			fprintf(stderr, "argument %d of dgetrf illegal in sba_Axb_LU()\n", (int)(-info));
 			exit(1);
 		}
 		else{
@@ -504,10 +511,10 @@ double *a, *b;
 	}
 
   /* solve the system with the computed LU */
-  F77_FUNC(dgetrs)("N", (int *)&m, (int *)&nrhs, a, (int *)&m, ipiv, b, (int *)&m, (int *)&info);
+  F77_FUNC(dgetrs)("N", &ml, &nrhs, a, &ml, ipiv, b, &ml, &info);
 	if(info!=0){
 		if(info<0){
-			fprintf(stderr, "argument %d of dgetrs illegal in sba_Axb_LU()\n", -info);
+			fprintf(stderr, "argument %d of dgetrs illegal in sba_Axb_LU()\n", (int)(-info));
 			exit(1);
 		}
 		else{
@@ -553,21 +560,20 @@ double *a, *u, *s, *vt, *work;
 int a_sz, u_sz, s_sz, vt_sz, tot_sz;
 double thresh, one_over_denom;
 register double sum;
-int info, rank, worksz, *iwork, iworksz;
+int rank, iworksz;
+sba_lapack_int ml=(sba_lapack_int)m, info, worksz, *iwork;
    
   /* calculate required memory size */
   worksz=-1; // workspace query. Keep in mind that dgesdd requires more memory than dgesvd
   /* note that optimal work size is returned in thresh */
-  F77_FUNC(dgesdd)("A", (int *)&m, (int *)&m, NULL, (int *)&m, NULL, NULL, (int *)&m, NULL, (int *)&m,
-          (double *)&thresh, (int *)&worksz, NULL, &info);
-  /* F77_FUNC(dgesvd)("A", "A", (int *)&m, (int *)&m, NULL, (int *)&m, NULL, NULL, (int *)&m, NULL, (int *)&m,
-          (double *)&thresh, (int *)&worksz, &info); */
-  worksz=(int)thresh;
+  F77_FUNC(dgesdd)("A", &ml, &ml, NULL, &ml, NULL, NULL, &ml, NULL, &ml,
+          (double *)&thresh, &worksz, NULL, &info);
+  worksz=(sba_lapack_int)thresh;
   iworksz=8*m;
   a_sz=(!iscolmaj)? m*m : 0;
   u_sz=m*m; s_sz=m; vt_sz=m*m;
 
-  tot_sz=iworksz*sizeof(int) + (a_sz + u_sz + s_sz + vt_sz + worksz)*sizeof(double);
+  tot_sz=iworksz*(int)sizeof(sba_lapack_int) + (a_sz + u_sz + s_sz + vt_sz + (int)worksz)*(int)sizeof(double);
 
   if(tot_sz>buf_sz){ /* insufficient memory, allocate a "big" memory chunk at once */
     if(buf) free(buf); /* free previously allocated memory */
@@ -580,7 +586,7 @@ int info, rank, worksz, *iwork, iworksz;
     }
   }
 
-  iwork=(int *)buf;
+  iwork=(sba_lapack_int *)buf;
   if(!iscolmaj){
     a=(double *)(iwork+iworksz);
     /* store A (column major!) into a */
@@ -598,17 +604,16 @@ int info, rank, worksz, *iwork, iworksz;
   work=vt+vt_sz;
 
   /* SVD decomposition of A */
-  F77_FUNC(dgesdd)("A", (int *)&m, (int *)&m, a, (int *)&m, s, u, (int *)&m, vt, (int *)&m, work, (int *)&worksz, iwork, &info);
-  //F77_FUNC(dgesvd)("A", "A", (int *)&m, (int *)&m, a, (int *)&m, s, u, (int *)&m, vt, (int *)&m, work, (int *)&worksz, &info);
+  F77_FUNC(dgesdd)("A", &ml, &ml, a, &ml, s, u, &ml, vt, &ml, work, &worksz, iwork, &info);
 
   /* error treatment */
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dgesdd/dgesvd in sba_Axb_SVD()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dgesdd/dgesvd in sba_Axb_SVD()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "LAPACK error: dgesdd (dbdsdc)/dgesvd (dbdsqr) failed to converge in sba_Axb_SVD() [info=%d]\n", info);
+      fprintf(stderr, "LAPACK error: dgesdd (dbdsdc)/dgesvd (dbdsqr) failed to converge in sba_Axb_SVD() [info=%d]\n", (int)info);
 
       return 0;
     }
@@ -666,17 +671,17 @@ int sba_Axb_BK(double *A, double *B, double *x, int m, int iscolmaj)
 static double *buf=NULL;
 static int buf_sz=0;
 
-int a_sz, ipiv_sz, b_sz, work_sz, tot_sz;
+int a_sz, ipiv_sz, b_sz, tot_sz;
 register int i, j;
-int info, *ipiv, nrhs=1;
+sba_lapack_int ml=(sba_lapack_int)m, work_sz, info, *ipiv, nrhs=1;
 double *a, *b, *work;
    
     /* calculate required memory size */
     ipiv_sz=m;
     a_sz=(iscolmaj)? 0 : m*m;
     b_sz=(iscolmaj)? 0 : m;
-    work_sz=16*m; /* this is probably too much */
-    tot_sz=ipiv_sz*sizeof(int) + (a_sz + b_sz + work_sz)*sizeof(double);
+    work_sz=16*ml; /* this is probably too much */
+    tot_sz=ipiv_sz*(int)sizeof(sba_lapack_int) + (a_sz + b_sz + (int)work_sz)*(int)sizeof(double);
 
     if(tot_sz>buf_sz){ /* insufficient memory, allocate a "big" memory chunk at once */
       if(buf) free(buf); /* free previously allocated memory */
@@ -689,7 +694,7 @@ double *a, *b, *work;
       }
     }
 
-    ipiv=(int *)buf;
+    ipiv=(sba_lapack_int *)buf;
     if(!iscolmaj){
     	a=(double *)(ipiv + ipiv_sz);
     	b=a+a_sz;
@@ -710,23 +715,23 @@ double *a, *b, *work;
     }
 
   /* factorization for A */
-	F77_FUNC(dsytrf)("U", (int *)&m, a, (int *)&m, ipiv, work, (int *)&work_sz, (int *)&info);
+	F77_FUNC(dsytrf)("U", &ml, a, &ml, ipiv, work, &work_sz, &info);
 	if(info!=0){
 		if(info<0){
-			fprintf(stderr, "argument %d of dsytrf illegal in sba_Axb_BK()\n", -info);
+			fprintf(stderr, "argument %d of dsytrf illegal in sba_Axb_BK()\n", (int)(-info));
 			exit(1);
 		}
 		else{
-			fprintf(stderr, "singular block diagonal matrix D for dsytrf in sba_Axb_BK() [D(%d, %d) is zero]\n", info, info);
+			fprintf(stderr, "singular block diagonal matrix D for dsytrf in sba_Axb_BK() [D(%d, %d) is zero]\n", (int)info, (int)info);
 			return 0;
 		}
 	}
 
   /* solve the system with the computed factorization */
-  F77_FUNC(dsytrs)("U", (int *)&m, (int *)&nrhs, a, (int *)&m, ipiv, b, (int *)&m, (int *)&info);
+  F77_FUNC(dsytrs)("U", &ml, &nrhs, a, &ml, ipiv, b, &ml, &info);
 	if(info!=0){
 		if(info<0){
-			fprintf(stderr, "argument %d of dsytrs illegal in sba_Axb_BK()\n", -info);
+			fprintf(stderr, "argument %d of dsytrs illegal in sba_Axb_BK()\n", (int)(-info));
 			exit(1);
 		}
 		else{
@@ -759,16 +764,16 @@ int sba_mat_invert_LU(double *A, double *B, int m)
 static double *buf=NULL;
 static int buf_sz=0;
 
-int a_sz, ipiv_sz, work_sz, tot_sz;
+int a_sz, ipiv_sz, tot_sz;
 register int i, j;
-int info, *ipiv;
+sba_lapack_int ml=(sba_lapack_int)m, work_sz, info, *ipiv;
 double *a, *work;
    
     /* calculate required memory size */
 	  ipiv_sz=m;
     a_sz=m*m;
-    work_sz=16*m; /* this is probably too much */
-    tot_sz=ipiv_sz*sizeof(int) + (a_sz + work_sz)*sizeof(double); 
+    work_sz=16*ml; /* this is probably too much */
+    tot_sz=ipiv_sz*(int)sizeof(sba_lapack_int) + (a_sz + (int)work_sz)*(int)sizeof(double); 
 
     if(tot_sz>buf_sz){ /* insufficient memory, allocate a "big" memory chunk at once */
       if(buf) free(buf); /* free previously allocated memory */
@@ -781,7 +786,7 @@ double *a, *work;
       }
     }
 
-	  ipiv=(int *)buf;
+	  ipiv=(sba_lapack_int *)buf;
     a=(double *)(ipiv + ipiv_sz);
     work=a+a_sz;
 
@@ -791,10 +796,10 @@ double *a, *work;
 			a[i+j*m]=A[i*m+j];
 
   /* LU decomposition for A */
-	F77_FUNC(dgetrf)((int *)&m, (int *)&m, a, (int *)&m, ipiv, (int *)&info);  
+	F77_FUNC(dgetrf)(&ml, &ml, a, &ml, ipiv, &info);  
 	if(info!=0){
 		if(info<0){
-			fprintf(stderr, "argument %d of dgetrf illegal in sba_mat_invert_LU()\n", -info);
+			fprintf(stderr, "argument %d of dgetrf illegal in sba_mat_invert_LU()\n", (int)(-info));
 			exit(1);
 		}
 		else{
@@ -804,10 +809,10 @@ double *a, *work;
 	}
 
   /* (A)^{-1} from LU */
-	F77_FUNC(dgetri)((int *)&m, a, (int *)&m, ipiv, work, (int *)&work_sz, (int *)&info);
+	F77_FUNC(dgetri)(&ml, a, &ml, ipiv, work, &work_sz, &info);
 	if(info!=0){
 		if(info<0){
-			fprintf(stderr, "argument %d of dgetri illegal in sba_mat_invert_LU()\n", -info);
+			fprintf(stderr, "argument %d of dgetri illegal in sba_mat_invert_LU()\n", (int)(-info));
 			exit(1);
 		}
 		else{
@@ -842,7 +847,7 @@ static int buf_sz=0;
 
 int a_sz, tot_sz;
 register int i, j;
-int info;
+sba_lapack_int ml=(sba_lapack_int)m, info;
 double *a;
    
     /* calculate required memory size */
@@ -868,28 +873,28 @@ double *a;
 			a[i+j*m]=A[i*m+j];
 
   /* Cholesky factorization for A */
-  F77_FUNC(dpotrf)("L", (int *)&m, a, (int *)&m, (int *)&info);
+  F77_FUNC(dpotrf)("L", &ml, a, &ml, &info);
   /* error treatment */
   if(info!=0){
     if(info<0){
-      fprintf(stderr, "LAPACK error: illegal value for argument %d of dpotrf in sba_mat_invert_Chol()\n", -info);
+      fprintf(stderr, "LAPACK error: illegal value for argument %d of dpotrf in sba_mat_invert_Chol()\n", (int)(-info));
       exit(1);
     }
     else{
-      fprintf(stderr, "LAPACK error: the leading minor of order %d is not positive definite,\nthe factorization could not be completed for dpotrf in sba_mat_invert_Chol()\n", info);
+      fprintf(stderr, "LAPACK error: the leading minor of order %d is not positive definite,\nthe factorization could not be completed for dpotrf in sba_mat_invert_Chol()\n", (int)info);
       return 0;
     }
   }
 
   /* (A)^{-1} from Cholesky */
-  F77_FUNC(dpotri)("L", (int *)&m, a, (int *)&m, (int *)&info);
+  F77_FUNC(dpotri)("L", &ml, a, &ml, &info);
 	if(info!=0){
 		if(info<0){
-			fprintf(stderr, "argument %d of dpotri illegal in sba_mat_invert_Chol()\n", -info);
+			fprintf(stderr, "argument %d of dpotri illegal in sba_mat_invert_Chol()\n", (int)(-info));
 			exit(1);
 		}
 		else{
-			fprintf(stderr, "the (%d, %d) element of the factor U or L is zero, singular matrix A for dpotri in sba_mat_invert_Chol()\n", info, info);
+			fprintf(stderr, "the (%d, %d) element of the factor U or L is zero, singular matrix A for dpotri in sba_mat_invert_Chol()\n", (int)info, (int)info);
 			return 0;
 		}
 	}

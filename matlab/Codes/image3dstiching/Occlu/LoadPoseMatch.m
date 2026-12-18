@@ -39,13 +39,13 @@
 function [Pair Matches, fail]=LoadPoseMatch(Fdir, ImgName1, ImgName2)
 
 % This function load the xxx_xxx_PoseMatch.mat proberly by tring the two order automatically
-[status1, result1] = system(['ls ' Fdir '/data/' ImgName1 '_' ImgName2 '_PoseMatch.mat']);
-[status2, result2] =  system(['ls ' Fdir '/data/' ImgName2 '_' ImgName1 '_PoseMatch.mat']);
-if ~status1
-    load([Fdir '/data/' ImgName1 '_' ImgName2 '_PoseMatch.mat']);
+f1 = fullfile(Fdir, 'data', [ImgName1 '_' ImgName2 '_PoseMatch.mat']);
+f2 = fullfile(Fdir, 'data', [ImgName2 '_' ImgName1 '_PoseMatch.mat']);
+if isfile(f1)
+    load(f1);
 	% Cool then just load the .mat file
-elseif ~status2
-    load([Fdir '/data/' ImgName2 '_' ImgName1 '_PoseMatch.mat']);
+elseif isfile(f2)
+    load(f2);
 	% Well we just need ot switch the variable    
 	Pair_tmp = Pair;
 	Pair.R = Pair_tmp.R';

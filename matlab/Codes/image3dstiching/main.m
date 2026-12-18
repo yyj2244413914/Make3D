@@ -47,19 +47,30 @@ pause off;
 
 if nargin < 2
     PairList = [];
-end    
+end
+if isempty(PairList)
+    error('main:EmptyPairList', 'PairList cannot be empty.');
+end
 % initialize parameters
-defaultPara.Wrlname = [defaultPara.Wrlname '_' Wrlname];
+if ~startsWith(defaultPara.Wrlname, [Wrlname '_']) && isempty(strfind(defaultPara.Wrlname, ['_' Wrlname]))
+    defaultPara.Wrlname = [defaultPara.Wrlname '_' Wrlname];
+end
+if defaultPara.OutPutFolder(end) ~= '/' && defaultPara.OutPutFolder(end) ~= '\'
+    defaultPara.OutPutFolder = [defaultPara.OutPutFolder '/'];
+end
+if defaultPara.ScratchFolder(end) ~= '/' && defaultPara.ScratchFolder(end) ~= '\'
+    defaultPara.ScratchFolder = [defaultPara.ScratchFolder '/'];
+end
 
 % initialize variables ============================================
 ImgInfo = [];
-[status currdir] = system([ 'ls ' Fdir '/data/ModelStatus/']);
-if status
-	[status currdir] = system([ 'mkdir ' Fdir '/data/ModelStatus/']); % Min add July 1st;
+ImgA = [];
+ImgB = [];
+if ~isfolder(fullfile(Fdir, 'data', 'ModelStatus'))
+    mkdir(fullfile(Fdir, 'data', 'ModelStatus'));
 end
-[status currdir] = system([ 'ls ' Fdir '/info/']);
-if status
-	[status currdir] = system([ 'mkdir ' Fdir '/info/']); % Min add Aug 17th;
+if ~isfolder(fullfile(Fdir, 'info'))
+    mkdir(fullfile(Fdir, 'info'));
 end
 
 if defaultPara.Flag.NewModelList
@@ -86,7 +97,8 @@ elseif defaultPara.Flag.FlagImgInfoLoadPreStorage == 1
 	[ImgInfo] = ExifExtractDir(Fdir,ImgInfo); % Exif info
 	% read from google earth .kml file
 	temp = dir([Fdir '/info/*.kml']);
-	[ ImgInfo ] = ExtractGoogleEarthInfo(ImgInfo, [Fdir '/info/' temp.name]);
+	if isempty(temp), error('main:NoKML', 'No .kml file found in %s/info/', Fdir); end
+	[ ImgInfo ] = ExtractGoogleEarthInfo(ImgInfo, [Fdir '/info/' temp(1).name]);
     	[ ImgInfo ] = AllXWorld(defaultPara, ImgInfo); %X_world info
     	% [ImgInfo] = InfoInitialize(ImgInfo); % initialize everything
 	save([Fdir '/data/ImgInfo.mat'],'ImgInfo');
@@ -95,7 +107,8 @@ elseif defaultPara.Flag.FlagImgInfoLoadPreStorage == 2
     	[ImgInfo] = ExtractRotationInfo( defaultPara, Fdir, ImgInfo); % IMU info
 	% read from google earth .kml file
 	temp = dir([Fdir '/info/*.kml']);
-	[ ImgInfo ] = ExtractGoogleEarthInfo(ImgInfo, [Fdir '/info/' temp.name]);
+	if isempty(temp), error('main:NoKML', 'No .kml file found in %s/info/', Fdir); end
+	[ ImgInfo ] = ExtractGoogleEarthInfo(ImgInfo, [Fdir '/info/' temp(1).name]);
     	[ ImgInfo ] = AllXWorld(defaultPara, ImgInfo); %X_world info
     	% [ImgInfo] = InfoInitialize(ImgInfo); % initialize everything
 	save([Fdir '/data/ImgInfo.mat'],'ImgInfo');
@@ -115,7 +128,7 @@ disp(['		' num2str( toc( MainTime)) ' seconds.']);
 % start loop by getting input =====================================
 NuPair = size(PairList,1);
 ReadImgCount = 1;
-while length(ImgAddedList) <= length(ImgInfo)
+while (ReadImgCount <= NuPair) || (defaultPara.Flag.NewInput && length(ImgAddedList) <= length(ImgInfo))
 	
     % request user input
     if ReadImgCount > NuPair && defaultPara.Flag.NewInput

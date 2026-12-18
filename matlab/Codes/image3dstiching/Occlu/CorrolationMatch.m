@@ -53,6 +53,19 @@ TargetReduceRatio = 0.95;
 [IyField IxField] = size(IField);
 TargetSize = round([Iy/55*Target2NumberOfPatches(1) Ix/305*Target2NumberOfPatches(2)]);% prevous used 5 and 10
 NumTarget = size(PointPix,2);
+if NumTarget == 0 || isempty(POriReprojM) || isempty(FieldOccluPix)
+    Matches = zeros(4, 0);
+    CoeffM = zeros(2, 0);
+    Inliers = false(1, 0);
+    return;
+end
+if NumTarget > 250
+    subIdx = round(linspace(1, NumTarget, 250));
+    PointPix = PointPix(:, subIdx);
+    POriReprojM = POriReprojM(:, subIdx);
+    FieldOccluPix = FieldOccluPix(:, subIdx);
+    NumTarget = size(PointPix, 2);
+end
 
 % Process the Target_tmp region
 Target_tmp_top = round( PointPix(2,:) - TargetSize(1) );
@@ -102,6 +115,14 @@ Field_left = round( RoughConS(1,:) - PointPixLeftMargin*MinMaxScaleFactor(2));
 Field_bottom =  round( RoughConS(4,:)  + PointPixBottomMargin*MinMaxScaleFactor(2));
 Field_right = round( RoughConS(2,:) + PointPixRightMargin*MinMaxScaleFactor(2));
 
+% 2) Precompute epipolar geometry once for all targets
+T1_hat = [[0 -Pair.T(3) Pair.T(2)];...
+    [Pair.T(3) 0 -Pair.T(1)];...
+    [-Pair.T(2) Pair.T(1) 0]];
+F = inv(defaultPara.InrinsicK2)'*T1_hat*Pair.R*inv(defaultPara.InrinsicK1);
+EpipoalLine = F*[ PointPix; ones(1,size(PointPix,2))];
+NormalizedEpipoalLine = EpipoalLine./repmat( max(sqrt(sum( EpipoalLine(1:2,:).^2,1)), 1e-12), 3, 1);
+
 tic
 for i= 1:NumTarget
     if rem(i,100) == 0
@@ -116,9 +137,11 @@ for i= 1:NumTarget
 
 	% prepare to run FindTarget
 
-	% Stop finfing Matches if the IField is crop by the Field image region, since it might cause Target not totally inside the Field
-	if Field_top(i) < 1 || Field_left(i) < 1 || Field_bottom(i) > IyField || Field_right(i) > IxField
-        if defaultPara.Flag.FlagCorrRefinement
+	% Stop finfing Matches if the IField is crop by the Field image region or search window is huge
+	winW = Field_right(i) - Field_left(i) + 1;
+	winH = Field_bottom(i) - Field_top(i) + 1;
+	if Field_top(i) < 1 || Field_left(i) < 1 || Field_bottom(i) > IyField || Field_right(i) > IxField || winW <= 0 || winH <= 0 || (winW * winH > 160000)
+        if defaultPara.Flag.FlagCorrRefinement && winW > 0 && winH > 0 && (winW * winH <= 160000)
             Field_top(i)  = min( max( Field_top(i), 1), IyField);
             Field_bottom(i)  = min( max( Field_bottom(i), 1), IyField);
             Field_left(i)  = min( max( Field_left(i), 1), IxField);
@@ -131,16 +154,6 @@ for i= 1:NumTarget
 	% Pick the Field_tmp
 	IField_tmp = IField(Field_top(i):Field_bottom(i), Field_left(i):Field_right(i));
 
-	% 2) Epipolar geometry
-        T1_hat = [[0 -Pair.T(3) Pair.T(2)];...
-            [Pair.T(3) 0 -Pair.T(1)];...
-            [-Pair.T(2) Pair.T(1) 0]];
-        F = inv(defaultPara.InrinsicK2)'*T1_hat*Pair.R*inv(defaultPara.InrinsicK1);
-	EpipoalLine = F*[ PointPix; ones(1,size(PointPix,2))];
-	NormalizedEpipoalLine = EpipoalLine./repmat( sqrt(sum( EpipoalLine(1:2,:).^2,1)),3,1);
-% if i == 10 || i ==34 || i ==45
-%    pause 
-% end    
 	% Run Find Target
 	[ X, Y, Scale, Coeff, Coeffs ] = FindTarget( defaultPara, IField_tmp, ITarget_tmp, Field_top(i), Field_left(i), PickRowInTarget_tmp, PickColInTarget_tmp, NormalizedEpipoalLine(:,i), ...
                 [Iy Ix], ScaleFactors, 1, 1);% Min disable EpipolarLineFlag

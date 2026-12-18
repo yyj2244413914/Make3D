@@ -1,4 +1,4 @@
-# ---- MATLAB mex 编译产物 ----
+# ---- MATLAB mex 缂栬瘧浜х墿 ----
 *.mexw64
 *.mexglx
 *.mexa64
@@ -9,18 +9,25 @@ LearningCode/bin/
 __pycache__/
 *.pyc
 
-# ---- 运行时临时 / 输出 ----
+# ---- 杩愯�鏃朵复鏃� / 杈撳嚭 ----
 LearningCode/scratch/
 scratch/
 params/
-结果输出/
+缁撴灉杈撳嚭/
 python/output/
 *.viewer.html
 *.asv
 
-# ---- 大型旧参数（推理不需要，已从本仓库移除）----
+# ---- 澶у瀷鏃у弬鏁帮紙鎺ㄧ悊涓嶉渶瑕侊紝宸蹭粠鏈�粨搴撶Щ闄わ級----
 Parameters/Old/
 
-# ---- ��ͼ����/�����ֻ����˵���ļ���----
+# ---- 多图输入/输出（只保留说明文件）----
 python/input/*
 !python/input/README.md
+
+# ---- Windows MATLAB 运行输出与测试数据 ----
+matlab/out/
+matlab/Codes/LearningCode/scratch/
+matlab/Codes/image3dstiching/Data/mytest/*
+!matlab/Codes/image3dstiching/Data/mytest/README.md
+matlab/Codes/LearningCode/结果输出/

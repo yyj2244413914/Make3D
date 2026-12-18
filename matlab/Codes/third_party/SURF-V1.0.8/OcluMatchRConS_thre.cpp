@@ -39,6 +39,7 @@
 #include <vector>
 #include <string>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <fstream>
 #include <cmath>
@@ -398,7 +399,7 @@ void loadIpoints(string sFileName, vector< Ipoint >& ipts) {
 		ipfile >> ipts[n].laplace;
 
 		// SURF makes Laplacian part of descriptor, so skip it..
-		ipts[n].ivec = new double[vlen - 1];
+		ipts[n].ivec = new double[vlen]();
 		for (unsigned j = 0; j < vlen - 1; j++)
 			ipfile >> ipts[n].ivec[j];
 	}
@@ -475,7 +476,7 @@ int main(int argc, char **argv) {
 	double abs_thre = 0.3;
 	double ratio_thre = 0.7;
 	
-	char ofname[100];
+	char ofname[1024];
 
 	im1 = im2 = NULL;
 	ofname[0] = 0;

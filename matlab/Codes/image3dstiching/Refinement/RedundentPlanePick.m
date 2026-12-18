@@ -47,8 +47,8 @@ CheckOwnRayFlag = 1;
 ErodeRemoveRegionFlag = 1;
 
 % Setup the Position3D in Global Scale
-Position3D1 = ImgInfo1.Model.PlaneParaInfo.Position3DFited = permute( ModelInfo1.Model.PlaneParaInfo.Position3DFited*GlobalScale(1),[ 3 1 2]);
-Position3D2 = ImgInfo2.Model.PlaneParaInfo.Position3DFited = permute( ModelInfo1.Model.PlaneParaInfo.Position3DFited*GlobalScale(2),[ 3 1 2]);
+Position3D1 = permute(ImgInfo1.Model.PlaneParaInfo.Position3DFited * GlobalScale(1), [3 1 2]);
+Position3D2 = permute(ImgInfo2.Model.PlaneParaInfo.Position3DFited * GlobalScale(2), [3 1 2]);
 
 % Pick out the Ray
 Ray1 = ImgInfo1.Model.PlaneParaInfo.Ray(:,:);
@@ -56,7 +56,7 @@ Ray2 = ImgInfo2.Model.PlaneParaInfo.Ray(:,:);
 
 % Calculate the Target Surface Norm
 TargetFaceSetPoints1 = Position3D1(:,Img1IndexTarget(:));
-TargerFaceSetPoints1 = reshape(TargerFaceSetPoints1, 3, 3, []);
+TargerFaceSetPoints1 = reshape(TargetFaceSetPoints1, 3, 3, []);
 TargerFaceSetTwoEdge1 = TargerFaceSetPoints1(:,1:2,:) - repmat( TargerFaceSetPoints1(:,3,:),[ 1 2 1]);
 TargerSrufaceNormalVector1 = cross( TargerFaceSetTwoEdge1(:,1,:), TargerFaceSetTwoEdge1(:,2,:), 1);
 TargerSrufaceNormalVector1 = permute( TargerSrufaceNormalVector1./repmat( sqrt( sum( TargerSrufaceNormalVector1.^2, 1)), [3 1 1]), [1 3 2]);% size 3 by NumberOfTarget

@@ -39,20 +39,23 @@
 function [ImgInfo]=ExifExtractDir(Fdir,ImgInfo)
 
 % This function extract the Exif info from every image in Fdir
-[status, result] = system(['mkdir ' Fdir '/Wrl/' ]);
-[status, result] = system(['mkdir ' Fdir '/data/' ]);
-[status, result] = system(['mkdir ' Fdir '/ModelStatus/' ]);
-FileList = dir([Fdir '/jpg/']);
+if ~isfolder(fullfile(Fdir, 'Wrl')), mkdir(fullfile(Fdir, 'Wrl')); end
+if ~isfolder(fullfile(Fdir, 'data')), mkdir(fullfile(Fdir, 'data')); end
+if ~isfolder(fullfile(Fdir, 'ModelStatus')), mkdir(fullfile(Fdir, 'ModelStatus')); end
+FileList = dir(fullfile(Fdir, 'jpg'));
 count = 1;
 for i = 1:length( FileList)
-	if ~isempty( strfind( FileList(i).name,'.jpg'))
-        TempExifInfo = exifread([Fdir '/jpg/' FileList(i).name]);
+	if ~FileList(i).isdir && ~isempty(regexpi(FileList(i).name, '\.(jpg|jpeg)$'))
+        imgFile = fullfile(Fdir, 'jpg', FileList(i).name);
+        TempExifInfo = exifread(imgFile);
         TempExifInfo.name = FileList(i).name;
-    	TempExifInfo.IDName = strrep(FileList(i).name, '.jpg', '');
-	ImgInfo( count).ExifInfo = TempExifInfo;	
+    	TempExifInfo.IDName = regexprep(FileList(i).name, '\.(jpg|jpeg|JPG|JPEG)$', '');
+	    ImgInfo( count).ExifInfo = TempExifInfo;	
         count = count + 1;
-	[status, result] = system(['mkdir ' Fdir '/Wrl/' strrep(FileList(i).name,'.jpg','')]);
-    	[status, result] = system(['mkdir ' Fdir '/data/' strrep(FileList(i).name,'.jpg','')]);
+	    if ~isfolder(fullfile(Fdir, 'Wrl', TempExifInfo.IDName)), mkdir(fullfile(Fdir, 'Wrl', TempExifInfo.IDName)); end
+    	if ~isfolder(fullfile(Fdir, 'data', TempExifInfo.IDName)), mkdir(fullfile(Fdir, 'data', TempExifInfo.IDName)); end
+        copyfile(imgFile, fullfile(Fdir, 'Wrl', TempExifInfo.IDName, [TempExifInfo.IDName '.jpg']));
+        copyfile(imgFile, fullfile(Fdir, 'Wrl', [TempExifInfo.IDName '.jpg']));
 	end
 end
 

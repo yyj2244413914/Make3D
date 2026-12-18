@@ -73,9 +73,21 @@ Default.TriCountSupThre = size(model.Constrain.RayMatche,1)*0.1;
     Aconstrain.SupMatched = model.Constrain.SupMatched;
 
 	% new constraian of the occlusion Matches
-    Aconstrain.OccluRayMatched = cell2mat(model.ConstrainOccluMatch.RayMatche(:));
-    Aconstrain.OccluDepth_modified = cell2mat(model.ConstrainOccluMatch.Depth_modified(:)');
-    Aconstrain.OccluSupMatched = cell2mat(model.ConstrainOccluMatch.SupMatched(:));
+    if isfield(model, 'ConstrainOccluMatch') && isfield(model.ConstrainOccluMatch, 'RayMatche') && ~isempty(model.ConstrainOccluMatch.RayMatche)
+        rCells = model.ConstrainOccluMatch.RayMatche(:);
+        rCells = rCells(~cellfun(@isempty, rCells));
+        dCells = model.ConstrainOccluMatch.Depth_modified(:);
+        dCells = dCells(~cellfun(@isempty, dCells));
+        sCells = model.ConstrainOccluMatch.SupMatched(:);
+        sCells = sCells(~cellfun(@isempty, sCells));
+        Aconstrain.OccluRayMatched = cell2mat(rCells);
+        Aconstrain.OccluDepth_modified = cell2mat(cellfun(@(x) x(:)', dCells, 'UniformOutput', false)');
+        Aconstrain.OccluSupMatched = cell2mat(sCells);
+    else
+        Aconstrain.OccluRayMatched = zeros(0, 3);
+        Aconstrain.OccluDepth_modified = zeros(1, 0);
+        Aconstrain.OccluSupMatched = zeros(0, 1);
+    end
 	
     ASup = model.Sup;
     ASupOri = ASup;
@@ -87,7 +99,7 @@ Default.TriCountSupThre = size(model.Constrain.RayMatche,1)*0.1;
     AmaskG = model.maskG;
     AMultiScaleSupTable = model.MultiScaleSupTable;
     
-    Default.filename{1} = ['../' Img];
+    Default.filename{1} = Img;
 % Calling PairReInferenceSepRender
 
 [ model.PlaneParaInfo] = PlaneParaMRFTriangulateOneShot( Default, R, T, AappendOpt, ...

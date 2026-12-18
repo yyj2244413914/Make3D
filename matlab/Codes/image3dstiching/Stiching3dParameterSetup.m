@@ -66,7 +66,8 @@ defaultPara.T = zeros(3,1);
 defaultPara.Scale = 1;
 
 % 3. mono-info parameter
-defaultPara.ParaFolder = '/afs/cs/group/reconstruction3d/scratch/Para/';
+thisSetupDir = fileparts(mfilename('fullpath'));
+defaultPara.ParaFolder = fullfile(fileparts(fileparts(thisSetupDir)), 'Parameters');
 defaultPara.taskName = '';
 defaultPara.Flag = Flag;
 defaultPara.Flag.DisplayFlag = 0;
@@ -92,7 +93,7 @@ defaultPara.Type = '_RConS';
 
 % 6. Optimization parameter
 defaultPara.TriLeastSquare = 1;
-defaultPara.opt = sdpsettings('solver','sedumi','cachesolvers',1,'removeequalities',2,'verbose',0);
+defaultPara.opt = [];
 
 % 7. Rendering Parameter
 defaultPara.Wrlname = 'Multi';

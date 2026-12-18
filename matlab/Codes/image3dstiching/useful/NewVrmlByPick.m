@@ -44,24 +44,19 @@ function [] = NewVrmlByPick(Fdir, Wrlname, ImgList, OutDir)
 NewModel = cell2str(ImgList);
 SearchList = ImgList;
 Path = [Fdir '/' Wrlname '.wrl'];
-fp = fopen( [ OutDir '/' NewModel '.wrl'], 'w');
+fp = fopen( fullfile(OutDir, [NewModel '.wrl']), 'w');
 fprintf(fp, '#VRML V2.0 utf8\n');
-fclose(fp);
-while length(SearchList)~=0
-	fp = fopen( Path, 'r');
-    line = 1;
-    out = 1;
-	while out ~= -1
-        out = fgets(fp);
-		if ~isempty( findstr(out,SearchList{1}))
-%			[ 'sed -n ' num2str(line-6) ',' num2str(line+3) 'p ' '< ' Path ' >> ' OutDir '/' NewModel '.wrl']
-			system([ 'sed -n ' num2str(line-6) ',' num2str(line+3) 'p ' '< ' Path ' >> ' OutDir '/' NewModel '.wrl']);
-			break;
+if isfile(Path)
+    lines = splitlines(fileread(Path));
+    for k = 1:length(SearchList)
+        idx = find(contains(lines, SearchList{k}), 1);
+        if ~isempty(idx)
+            sIdx = max(1, idx - 6);
+            eIdx = min(numel(lines), idx + 3);
+            fprintf(fp, '%s\n', lines{sIdx:eIdx});
         end
-        line = line +1;
-	end
-	SearchList(1) = [];
-    fclose(fp);
+    end
 end
+fclose(fp);
 
 return;

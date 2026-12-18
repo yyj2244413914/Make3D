@@ -101,7 +101,7 @@ def parse_scene_meta(text, base_dir):
     for line in text.splitlines():
         s = line.strip()
         if s.startswith('Transform {') and not line.startswith(' '):
-            cur = {'t': [0.0, 0.0, 0.0], 'r': [0.0, 0.0, 0.0, 0.0], 'url': None}
+            cur = {'t': [0.0, 0.0, 0.0], 'r': [0.0, 0.0, 0.0, 0.0], 's': [1.0, 1.0, 1.0], 'url': None}
             entries.append(cur)
             continue
         if cur is None:
@@ -110,7 +110,9 @@ def parse_scene_meta(text, base_dir):
             cur['t'] = [float(x) for x in s.split()[1:4]]
         elif s.startswith('rotation'):
             cur['r'] = [float(x) for x in s.split()[1:5]]
-        elif 'Inline' in s:
+        elif s.startswith('scale'):
+            cur['s'] = [float(x) for x in s.split()[1:4]]
+        elif 'Inline' in s or s.startswith('url'):
             m = re.search(r'url\s+"([^"]+)"', s)
             if m:
                 cur['url'] = m.group(1)
@@ -124,7 +126,7 @@ def parse_scene_meta(text, base_dir):
             continue
         sub_text = read_text(p)
         sub_tex = extract_texture_data_url(sub_text, os.path.dirname(p))
-        out.append({'wrl': sub_text, 'tex': sub_tex, 't': e['t'], 'r': e['r']})
+        out.append({'wrl': sub_text, 'tex': sub_tex, 't': e['t'], 'r': e['r'], 's': e['s']})
     return out
 
 
@@ -387,8 +389,9 @@ _TEMPLATE = r'''<!DOCTYPE html>
         q.setFromAxisAngle(new THREE.Vector3(ax[0] / axl, ax[1] / axl, ax[2] / axl), ang);
       }
       var tl = entry.t || [0, 0, 0];
+      var sc = entry.s || [1, 1, 1];
       var m = new THREE.Matrix4().compose(
-        new THREE.Vector3(tl[0], tl[1], tl[2]), q, new THREE.Vector3(1, 1, 1));
+        new THREE.Vector3(tl[0], tl[1], tl[2]), q, new THREE.Vector3(sc[0], sc[1], sc[2]));
       var n = data.vertexCount;
       for (var i = 0; i < n; i++) {
         var p = new THREE.Vector3(data.positions[i * 3], data.positions[i * 3 + 1],

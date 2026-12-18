@@ -38,20 +38,31 @@
 % */
 Flag.NewInput = 0;
 Flag.FlagDisp = 0;
-Flag.PoseMatches = 0;
+Flag.PoseMatches = 1;
 Flag.ReInference = 1;
-Flag.PoseMatchStor = 0;
+Flag.PoseMatchStor = 1;
 Flag.FindOcclu = 1;
 Flag.NewModelList = 1; % if 0 used the prestoraged tri-angulation data
 Flag.FlagFirstPair = Flag.NewModelList; % should equal Flag.NewModelList, since when newModelList is 1 then the first image is the FirstPair
 
 % Flag for Refinement step
-Flag.FlagPreloadOccluDetect = 1;
+Flag.FlagPreloadOccluDetect = 0;
 Flag.FlagOccluDetect = 1;
 Flag.FlagRefinementReInference = 1;
-Flag.FlagRefinementDisp = 1;
+Flag.FlagRefinementDisp = 0;
 Flag.FlagResetModeltoNomoModel = 1;
 Flag.FlagRecipicalOccluDetection = 1;
 Flag.FlagPairNew = 1;
+Flag.FlagStorageBeforePairNew = 0;
+Flag.FlagStorageAfterPairNew = 0;
+Flag.Refinement = 1;
+Flag.RefinementInference = 1;
+Flag.FlagImgInfoLoadPreStorage = 3;
+Flag.LoadStoragedSurfOccluMatches = 0;
+Flag.LoadCorrMatches = 0;
+Flag.StorageDataBeforeRansac = 0;
+Flag.FlagPreloadOccluDetectMatches = 0;
+Flag.FlagPreloadOccluDetectRay = 0;
+Flag.loadStoragedPairNew = 0;
 Flag.FlagCorrRefinement = 0; % Not been used for a while July25th
-Flag.UseNormXCorr2 = 2;
+Flag.UseNormXCorr2 = 1;

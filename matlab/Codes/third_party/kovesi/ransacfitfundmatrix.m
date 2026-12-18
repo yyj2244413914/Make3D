@@ -60,7 +60,7 @@
 % information
 % (added by Min Sun)
 
-function [F, inliers, NewDist, fail] = ransacfitfundmatrix(defaultPara, x1, x2, t, Depth1, Depth2, distrib, feedback, disp, FlagDist, s)
+function [F, inliers, NewDist, fail, ind] = ransacfitfundmatrix(defaultPara, x1, x2, t, Depth1, Depth2, distrib, feedback, disp, FlagDist, s)
 % [F, inliers, fail] = ransacfitfundmatrix(x1, x2, t, feedback, distrib)
 
     if ~all(size(x1)==size(x2))
@@ -103,12 +103,14 @@ function [F, inliers, NewDist, fail] = ransacfitfundmatrix(defaultPara, x1, x2, 
     distfn    = @funddist; % funciton handler below
     degenfn   = @isdegenerate; % function handler below
     % x1 and x2 are 'stacked' to create a 6xN array for ransac
-    [F, inliers, NewDist, fail] = ...
-        ransac(defaultPara, [x1; x2], [Depth1; Depth2], fittingfn, distfn, degenfn, s, t, distrib, [T1; T2], feedback, disp, FlagDist);
+    [F, inliers, NewDist, fail, ind] = ...
+        kovesi_ransac(defaultPara, [x1; x2], [Depth1; Depth2], fittingfn, distfn, degenfn, s, t, distrib, [T1; T2], feedback, disp, FlagDist);
 
     % Now do a final least squares fit on the data points considered to
     % be inliers.
-    F = fundmatrix(x1(:,inliers), x2(:,inliers));
+    if length(inliers) >= 8
+        F = fundmatrix(x1(:,inliers), x2(:,inliers));
+    end
     
     % Denormalise
     F = T2'*F*T1;
@@ -174,7 +176,6 @@ else     % We just have one solution
   % Evaluate distances
   d =  x2tFx1.^2 ./ ...
     (Fx1(1,:).^2 + Fx1(2,:).^2 + Ftx2(1,:).^2 + Ftx2(2,:).^2);
-  figure(1);hist(d(d<t));
   bestInliers = find(abs(d) < t);     % Indices of inlying points
   bestF = F;                          % Copy F directly to bestF
 

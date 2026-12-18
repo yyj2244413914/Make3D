@@ -45,12 +45,13 @@ if all(CombinePara >= 0)
 	tempOccluPointInFieldCoord = Pair.R*tempOccluPointInTargetCoord + Pair.T;
 	tempPOcclu = defaultPara.InrinsicK2*(tempOccluPointInFieldCoord);
 	tempPOcclu = tempPOcclu(1:2,:)./repmat( tempPOcclu(3,:),2,1);
-	POriReprojM = [POriReprojM POriReproj];
-	TargetID = [ TargetID INDTarget(IndexTargetPointPix)];
-	FaceSetIDRemained = [FaceSetIDRemained [ FaceSetID1; FaceSetID2] ]; % Min add July 10th
-	FieldID = [ FieldID INDFieldCandidate(i)];
-	FieldOccluPix = [FieldOccluPix tempPOcclu];
-	OcluedDist = [OcluedDist OccluPointDepth];
+	outCount = outCount + 1;
+	POriReprojM(:, outCount) = POriReproj;
+	TargetID(outCount) = INDTarget(IndexTargetPointPix);
+	FaceSetIDRemained(:, outCount) = [FaceSetID1; FaceSetID2];
+	FieldID(outCount) = INDFieldCandidate(i);
+	FieldOccluPix(:, outCount) = tempPOcclu;
+	OcluedDist(outCount) = OccluPointDepth;
 	breakFlag = 1;
 end
 

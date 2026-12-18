@@ -49,9 +49,14 @@ fgetl(fp);
 StructurePara = fscanf(fp, '%f', [3 Inf]);
 fgetl(fp);
 ImgProjPara = fscanf(fp, '%f', [4 Inf]);
+fclose(fp);
 
-%
-camPara(1:4,2) = camPara(1:4,2)/norm( camPara(1:4,2));
+if size(camPara, 2) < 2
+    R = [];
+    T = [];
+    return;
+end
+camPara(1:4,2) = camPara(1:4,2)/max(norm( camPara(1:4,2)), 1e-12);
 [R] = convert_quaternion_to_R9(camPara(1:4,2)');
 R = reshape(R,3,[])';
 

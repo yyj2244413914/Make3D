@@ -59,6 +59,7 @@ Img1 = ModelInfo1.ExifInfo.IDName;
 I1 = imreadbw([defaultPara.Fdir '/pgm/' Img1 '.pgm']);
 Img2 = ModelInfo2.ExifInfo.IDName;
 I2 = imreadbw([defaultPara.Fdir '/pgm/' Img2 '.pgm']);
+defaultPara = ScaleIntrinsicsForImage(defaultPara, I1, I2);
 [Iy1 Ix1] = size(I1);
 [DepthY1 DepthX1] = size(ModelInfo1.Model.Depth.FitDepth);
 [Iy2 Ix2] = size(I2);
@@ -69,7 +70,7 @@ ModelInfo1.Model.PlaneParaInfo.PlanePara = ModelInfo1.Model.PlaneParaInfo.PlaneP
 ModelInfo1.Model.PlaneParaInfo.FitDepth = ModelInfo1.Model.PlaneParaInfo.FitDepth*GlobalScale(1);
 ModelInfo1.Model.PlaneParaInfo.Position3DFited = permute( ModelInfo1.Model.PlaneParaInfo.Position3DFited*GlobalScale(1),[ 3 1 2]);
 ModelInfo2.Model.PlaneParaInfo.PlanePara = ModelInfo2.Model.PlaneParaInfo.PlanePara/GlobalScale(2);
-ModelInfo2.Model.PlaneParaInfo.FitDepth = ModelInfo2.Model.PlaneParaInfo.FitDepth*GlobalScale(1);
+ModelInfo2.Model.PlaneParaInfo.FitDepth = ModelInfo2.Model.PlaneParaInfo.FitDepth*GlobalScale(2);
 ModelInfo2.Model.PlaneParaInfo.Position3DFited = permute( ModelInfo2.Model.PlaneParaInfo.Position3DFited*GlobalScale(2),[ 3 1 2]);
 
 % correct negative z positiom
@@ -93,7 +94,7 @@ temp = RR(:,:,1:2)./repmat(RR(:,:,3),[1 1 2]);
 FaceSetPoint1 = permute(temp./repmat(cat(3,Default.a_default,Default.b_default),[Default.VertYNuDepth Default.HoriXNuDepth 1])+...
 		repmat(cat(3,Default.Ox_default,Default.Oy_default),[Default.VertYNuDepth Default.HoriXNuDepth 1]),[3 1 2]);
 FaceSetPoint1(2,:) = 1- FaceSetPoint1(2,:);    
-FaceSetPoint1 = FaceSetPoint1(:,:).*repmat([Ix1; Iy1],1,length(FaceSetPoint1(:,:)));
+FaceSetPoint1 = FaceSetPoint1(:,:).*repmat([Ix1; Iy1],1,size(FaceSetPoint1(:,:),2));
 %FaceSetPoint1 = FaceSetPoint1(:,FaceSetPickedIND1);
 
 % ================Min to do: change to FaceSet base not Point base (add July 4th)
@@ -106,7 +107,7 @@ temp = RR(:,:,1:2)./repmat(RR(:,:,3),[1 1 2]);
 FaceSetPoint2 = permute(temp./repmat(cat(3,Default.a_default,Default.b_default),[Default.VertYNuDepth Default.HoriXNuDepth 1])+...
 		repmat(cat(3,Default.Ox_default,Default.Oy_default),[Default.VertYNuDepth Default.HoriXNuDepth 1]),[3 1 2]);
 FaceSetPoint2(2,:) = 1- FaceSetPoint2(2,:);
-FaceSetPoint2 = FaceSetPoint2(:,:).*repmat([Ix2; Iy2],1,length(FaceSetPoint2(:,:)));
+FaceSetPoint2 = FaceSetPoint2(:,:).*repmat([Ix2; Iy2],1,size(FaceSetPoint2(:,:),2));
 %FaceSetPoint2 = FaceSetPoint2(:,FaceSetPickedIND2);
 % ------------------------------------------------
 
@@ -120,7 +121,12 @@ if SurfFlag
 	[SurfPoint2DepthMapApproxIND1] = ProjPosi2Mask( [Iy1 Ix1], [DepthY1 DepthX1], SurfPoint1);
 	x_calib_1 = inv(defaultPara.InrinsicK1)*[ SurfPoint1; ones(1,size(SurfPoint1,2))];
 	ray_1 = x_calib_1./repmat(sqrt( sum(x_calib_1.^2,1) ),3,1);
-	Depth_1 = 1./sum( ModelInfo1.Model.PlaneParaInfo.PlanePara(:,ModelInfo1.Model.PlaneParaInfo.Sup2Para(ModelInfo1.Model.PlaneParaInfo.SupEpand(SurfPoint2DepthMapApproxIND1))).*ray_1, 1);
+	sup1 = ModelInfo1.Model.PlaneParaInfo.SupEpand(SurfPoint2DepthMapApproxIND1);
+	Depth_1 = defaultPara.FarestDist * ones(1, size(SurfPoint1, 2));
+	v1 = sup1 > 0;
+	if any(v1)
+		Depth_1(v1) = 1./sum( ModelInfo1.Model.PlaneParaInfo.PlanePara(:,ModelInfo1.Model.PlaneParaInfo.Sup2Para(sup1(v1))).*ray_1(:,v1), 1);
+	end
 	Position3d_1 = ray_1.*repmat(Depth_1,3,1);
 	% modified the structure of FitDepth and Position3DFited
 	ModelInfo1_surf.Model.PlaneParaInfo.FitDepth = Depth_1;
@@ -128,17 +134,27 @@ if SurfFlag
 
 	ModelInfo2_surf = ModelInfo2;
     	[SurfPoint2DepthMapApproxIND2] = ProjPosi2Mask( [Iy2 Ix2], [DepthY2 DepthX2], SurfPoint2);
-	x_calib_2 = inv(defaultPara.InrinsicK2)*[SurfPoint2; ones(1,length(SurfPoint2))];
+	x_calib_2 = inv(defaultPara.InrinsicK2)*[SurfPoint2; ones(1,size(SurfPoint2,2))];
 	ray_2 = x_calib_2./repmat(sqrt( sum(x_calib_2.^2,1) ),3,1);
-	Depth_2 = 1./sum( ModelInfo2.Model.PlaneParaInfo.PlanePara(:,ModelInfo2.Model.PlaneParaInfo.Sup2Para(ModelInfo2.Model.PlaneParaInfo.SupEpand(SurfPoint2DepthMapApproxIND2))).*ray_2, 1);
+	sup2 = ModelInfo2.Model.PlaneParaInfo.SupEpand(SurfPoint2DepthMapApproxIND2);
+	Depth_2 = defaultPara.FarestDist * ones(1, size(SurfPoint2, 2));
+	v2 = sup2 > 0;
+	if any(v2)
+		Depth_2(v2) = 1./sum( ModelInfo2.Model.PlaneParaInfo.PlanePara(:,ModelInfo2.Model.PlaneParaInfo.Sup2Para(sup2(v2))).*ray_2(:,v2), 1);
+	end
 	Position3d_2 = ray_2.*repmat(Depth_2,3,1);
 	% modified the structure of FitDepth and Position3DFited
 	ModelInfo2_surf.Model.PlaneParaInfo.FitDepth = Depth_2;
 	ModelInfo2_surf.Model.PlaneParaInfo.Position3DFited = Position3d_2;
 
 	% get rid of matches SurfFeaturePoints (to aviod conflict in triangulation)
-	SurfPickedIND1 = setdiff(1:size(SurfPoint1,2), Pair.matches(1,:)); % might use random pick surf Points if there are too many
-	SurfPickedIND2 = setdiff(1:size(SurfPoint2,2), Pair.matches(2,:));
+	if isfield(Pair, 'matches') && ~isempty(Pair.matches)
+		SurfPickedIND1 = setdiff(1:size(SurfPoint1,2), Pair.matches(1,:));
+		SurfPickedIND2 = setdiff(1:size(SurfPoint2,2), Pair.matches(2,:));
+	else
+		SurfPickedIND1 = 1:size(SurfPoint1,2);
+		SurfPickedIND2 = 1:size(SurfPoint2,2);
+	end
 	%SurfPoint1 = SurfPoint1(:,SurfPickedIND1);
 	%SurfPoint2 = SurfPoint2(:,SurfPickedIND2);
 end
@@ -172,7 +188,6 @@ else
 	% -- all of the size that single ray pass through both FaceSet 
 	% OccluedFaceSetIND1 and TargetIND1 used in DepthMap size
 end
-save /afs/cs/group/reconstruction3d/scratch/testE/OccluPointFind.mat
 % Region by picking Img2
 Pair2.T = -Pair.R'*Pair.T;
 Pair2.R = Pair.R';
@@ -197,7 +212,6 @@ else
 	% Structure Define:
 	%OccluedFaceSetIND2 used in DepthMap size
 end
-save /afs/cs/group/reconstruction3d/scratch/testE/OccluPointFind.mat
 
 
 % Display

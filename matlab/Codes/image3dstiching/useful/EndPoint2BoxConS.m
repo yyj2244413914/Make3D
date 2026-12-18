@@ -49,12 +49,13 @@ ExpandRatio = 1.25;
 % expand the search space along the epipolar line
 if ExpandAlongEpipoLineFlag
    UnitVector = x1_2Max - x1_2Min;
-   Len = norm(UnitVector);
-   UnitVector = UnitVector/Len;
+   Len = sqrt(sum(UnitVector.^2, 1));
+   LenSafe = max(Len, 1e-6);
+   UnitVector = UnitVector ./ repmat(LenSafe, size(UnitVector, 1), 1);
    Center = (x1_2Max + x1_2Min)/2;
    % Calculate new x1_2Max and x1_2Min
-   x1_2Max = Center + UnitVector*(Len/2)*ExpandRatio;
-   x1_2Min = Center - UnitVector*(Len/2)*ExpandRatio;
+   x1_2Max = Center + UnitVector .* repmat((Len/2)*ExpandRatio, size(UnitVector, 1), 1);
+   x1_2Min = Center - UnitVector .* repmat((Len/2)*ExpandRatio, size(UnitVector, 1), 1);
 end
 
 % used the same concept in ../match/CalMatchSearchRegin.m

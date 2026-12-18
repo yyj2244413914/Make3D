@@ -36,7 +36,7 @@
 % *  permissions and limitations under the License.
 % *
 % */
-function [ Rc1_2, Rc2_1, ConS1_2, ConS2_1, RoughConS1_2, RoughConS2_1]=CalMatchSearchRegin(defaultPara, R, T, I1, I2, x1, x2, D1, D2, FlagRotate, FlagDisp);
+function [ Rc1_2, Rc2_1, ConS1_2, ConS2_1, RoughConS1_2, RoughConS2_1]=CalMatchSearchRegin_NoSurfShown(defaultPara, R, T, I1, I2, x1, x2, D1, D2, FlagRotate, FlagDisp);
 
 % This function Calculate the Constrain of SurfMatch search space give
 % Estimated Rotation and Translation matrix  and depth

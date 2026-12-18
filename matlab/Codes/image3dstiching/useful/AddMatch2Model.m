@@ -62,7 +62,15 @@ RayMatched(mask,:) = []; % erase sky points
 % depth
 % Notice: lamda is in the scale of local model already
 Depth_modified = lamda.*RayNormfactor;
-Depth_modified(:,mask) = []; % erase sky points
+badDepth = (~isfinite(Depth_modified)) | (Depth_modified <= 0.1) | (Depth_modified >= defaultPara.FarestDist);
+mask = mask(:) | badDepth(:);
+SupMatched = ImgInfo.Model.Sup(IND1)';
+SupMatched(mask) = [];
+RayMatched = (x_calib./(repmat( RayNormfactor,3,1)))';
+RayMatched(mask,:) = [];
+Depth_modified(:,mask) = []; % erase sky & invalid points
+XimValid = Xim(:, ~mask);
+ErrorValid = Error(~mask);
 % =========================================================================
 
 % Compensate the number of the OccluMatches to the OriMatches =============
@@ -72,12 +80,21 @@ NumOccluMatches = size(RayMatched,1);
 % Ratio = ceil(NumMatches/NumOccluMatches);
 Gap = NumMatches - NumOccluMatches;
 
+if NumOccluMatches == 0
+    model = ImgInfo.Model;
+    if ~isfield(model, 'ConstrainOccluMatch')
+        model.ConstrainOccluMatch = struct('RayMatche', {{}}, 'Depth_modified', {{}}, 'SupMatched', {{}});
+    end
+    save([defaultPara.Fdir '/data/' ImgInfo.ExifInfo.IDName '/' Wrlname '_' ImgInfo.ExifInfo.IDName '_' PostFixStr '.mat'],'model');
+    return;
+end
+
 if Gap > 0 
     if NumOccluMatches ~=1
-        distMap = ( sum((repmat(Xim, [1 1 NumOccluMatches]) - repmat( permute(Xim,[ 1 3 2]), [1 NumOccluMatches 1])).^2,1));% do not do the sqrt to put in some nonliearity
+        distMap = ( sum((repmat(XimValid, [1 1 NumOccluMatches]) - repmat( permute(XimValid,[ 1 3 2]), [1 NumOccluMatches 1])).^2,1));% do not do the sqrt to put in some nonliearity
         distMap(distMap ==0) = Inf;
         dist = min( distMap,[],3);
-        distAffectByError = dist./Error;
+        distAffectByError = dist./max(ErrorValid(:)', 1e-6);
         TotalInvDistAffectByError = sum(1./distAffectByError);
         NumDuplicate = ceil( Gap*(1./distAffectByError./TotalInvDistAffectByError));
 %         NumDuplicate(1:NumOccluMatches)  = 1;

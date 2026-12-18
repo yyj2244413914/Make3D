@@ -1,4 +1,4 @@
-function I = imreadgray(file) 
+function I = imreadbw(file) 
 % IMREADGRAY  Reads an image as gray-scale
 %   I=IMREADGRAY(FILE) reads the image FILE and converts the result to
 %   a gray scale image (in double format normalized with range in

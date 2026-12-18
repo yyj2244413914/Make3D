@@ -63,15 +63,16 @@ AGround_mark = logical(AGround_mark);
    % finishing cleaning Groundmask for A
 
  % cleaning Groundmask for B
+[Dy2 Dx2] = size( ImgInfo(2).Model.Depth.FitDepth);
 BPositionAll = im_cr2w_cr(ImgInfo(2).Model.Depth.FitDepth, permute(ImgInfo(2).Model.Ray,[2 3 1]));
 BWrlPosition = Pair.R'*BPositionAll(:,:)+repmat( -Pair.R'*Pair.T, 1, size(BPositionAll(:,:),2));
-BWrlPosition = reshape(BWrlPosition,3,55,[]);
+BWrlPosition = reshape(BWrlPosition,3,Dy2,Dx2);
 BY_median = median( BWrlPosition(2,ImgInfo(2).Model.maskG));
 BDistant2By_median = (BWrlPosition(2,ImgInfo(2).Model.maskG) - BY_median);
 BNumber_YMedian = round( sum(BWrlPosition(2,ImgInfo(2).Model.maskG)<BY_median)*RangePercent/100);
 [Bvalue BIndexSort] = sort(BDistant2By_median);
 BYmedia_mark = BIndexSort(1:BNumber_YMedian);
-BGround_mark = zeros(Dy, Dx);
+BGround_mark = zeros(Dy2, Dx2);
 temp = zeros(sum(ImgInfo(2).Model.maskG(:)) ,1);
 temp(BYmedia_mark) = 1;
 BGround_mark(ImgInfo(2).Model.maskG) = temp;

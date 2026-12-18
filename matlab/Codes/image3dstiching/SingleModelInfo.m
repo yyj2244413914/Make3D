@@ -43,26 +43,27 @@ function [ImgInfo]=SingleModelInfo(defaultPara, ImgInfo)
 NuImg = size(ImgInfo,2);
 
 for i=1:NuImg
-	ImgName = strrep(ImgInfo(i).ExifInfo.name,'.jpg','');
-%	if ImgInfo(i).appendOpt && defaultPara.Flag.ReInference % only when ReInference generate the triangulate info 
-	[status, result ] = system(['ls ' defaultPara.ScratchFolder ImgName '/' defaultPara.Wrlname '_' ImgName '_NonMono.mat']);
-	if  ~status% load _NonMono.mat even if Mono info is needed 
-        %(Not efficient Min fix later )
-        
-		load( [defaultPara.ScratchFolder ImgName '/' defaultPara.Wrlname '_' ImgName '_NonMono.mat']); % NonMono mat data different for different Modelname
+	ImgName = regexprep(ImgInfo(i).ExifInfo.name, '\.(jpg|jpeg|JPG|JPEG)$', '');
+	nonMonoPath = fullfile(defaultPara.ScratchFolder, ImgName, [defaultPara.Wrlname '_' ImgName '_NonMono.mat']);
+	if isfile(nonMonoPath) % load _NonMono.mat even if Mono info is needed 
+		load(nonMonoPath); % NonMono mat data different for different Modelname
 		ImgInfo(i).Model = model;
 	else
-		[status, result] = system(['ls ' defaultPara.ScratchFolder ImgName '/' ImgName '__AInfnew.mat']);
-		if status 
-			cd ../LearningCode
-			ImgPath = [defaultPara.Fdir '/jpg/' ImgName '.jpg'];
+		ainfPath = fullfile(defaultPara.ScratchFolder, ImgName, [ImgName '__AInfnew.mat']);
+		if ~isfile(ainfPath)
+			origDir = pwd;
+			thisDir = fileparts(mfilename('fullpath'));
+			learningDir = fullfile(fileparts(thisDir), 'LearningCode');
+			cleanupObj = onCleanup(@() cd(origDir)); %#ok<NASGU>
+			cd(learningDir);
+			ImgPath = fullfile(defaultPara.Fdir, 'jpg', ImgInfo(i).ExifInfo.name);
 			OneShot3dEfficient(ImgPath, defaultPara.OutPutFolder,...
 		        defaultPara.taskName,...% taskname will append to the imagename and form the outputname
 			[ defaultPara.ScratchFolder ImgName '/'],... % ScratchFolder
 			[ defaultPara.ParaFolder '/'],...
 			defaultPara.Flag...  % All Flags 1) intermediate storage flag
-			); 
-			cd ../image3dstiching
+			);
+			clear cleanupObj;
    		end
 		[ImgInfo(i).Model] = CleanUpMonoInfo2MultiInfo(defaultPara, ImgName); % do the cleaning and assigning
 	end

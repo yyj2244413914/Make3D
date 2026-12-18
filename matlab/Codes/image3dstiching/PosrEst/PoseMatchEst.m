@@ -72,8 +72,9 @@ I1=imreadbw([defaultPara.Fdir '/pgm/' Img1 '.pgm']); % function from sift
 I2=imreadbw([defaultPara.Fdir '/pgm/' Img2 '.pgm']); % function from sift
 [f1] = readSurf(Img1, defaultPara.Fdir, 'Dense'); % Dense features 
 [f2] = readSurf(Img2, defaultPara.Fdir, 'Dense'); % Dense features 
+defaultPara = ScaleIntrinsicsForImage(defaultPara, I1, I2);
 [D1 IND] = PorjPosi2Depth(size(I1), size(ImgInfo(1).Model.Depth.FitDepth), f1, ImgInfo(1).Model.Depth.FitDepth);
-[D2 IND] = PorjPosi2Depth(size(I2), size(ImgInfo(2).Model.Depth.FitDepth), f2, ImgInfo(1).Model.Depth.FitDepth);
+[D2 IND] = PorjPosi2Depth(size(I2), size(ImgInfo(2).Model.Depth.FitDepth), f2, ImgInfo(2).Model.Depth.FitDepth);
 
 % 1) extract Measuesd Position and orientation from GPS or IMU info
 % Depends on what data we have, MeasR or MeasT, or both might be empty
@@ -91,27 +92,21 @@ if ~isempty(MeasR)
 	Vector2Ipoint([ConSRough2],[defaultPara.Fdir '/surf/'],['RConSRough_' Img2]);
 
 	% 3) Do match search with all combinations satisfying Constrain from 2) using ralative threshould
-	cd match
-	[status, result] = system(['ls ' defaultPara.Fdir '/surf_matches/' Img1 '-' Img2 '.matchRConSDense_' num2str(defaultPara.AbsThre) '_' num2str(defaultPara.RatioThre)]);
-	[statusReverse, resultReverse] ...
-			 = system(['ls ' defaultPara.Fdir '/surf_matches/' Img2 '-' Img1 '.matchRConSDense_' num2str(defaultPara.AbsThre) '_' num2str(defaultPara.RatioThre)]);
-	if status && statusReverse
+	mFile1 = fullfile(defaultPara.Fdir, 'surf_matches', [Img1 '-' Img2 '.match_RConSDense_' num2str(defaultPara.AbsThre) '_' num2str(defaultPara.RatioThre)]);
+	mFile2 = fullfile(defaultPara.Fdir, 'surf_matches', [Img2 '-' Img1 '.match_RConSDense_' num2str(defaultPara.AbsThre) '_' num2str(defaultPara.RatioThre)]);
+	if ~isfile(mFile1) && ~isfile(mFile2)
 		SurfMatchTime = tic;
-		system(['./surfMatchRConS.sh ' defaultPara.Fdir ' ' Img1 ' ' Img2 ' Dense ' num2str(defaultPara.AbsThre) ' ' num2str(defaultPara.RatioThre)]); 
+		RunSurfMatcher('RConS', defaultPara.Fdir, Img1, Img2, 'Dense', defaultPara.AbsThre, defaultPara.RatioThre);
 		disp(['		' num2str( toc( SurfMatchTime)) ' seconds.']);
-	end    
-	cd ..
+	end
 else
-	cd match
-	[status, result] = system(['ls ' defaultPara.Fdir '/surf_matches/' Img1 '-' Img2 '.matchDense_' num2str(defaultPara.AbsThre) '_' num2str(defaultPara.RatioThre)]);
-	[statusReverse, resultReverse] ...
-			 = system(['ls ' defaultPara.Fdir '/surf_matches/' Img2 '-' Img1 '.matchDense_' num2str(defaultPara.AbsThre) '_' num2str(defaultPara.RatioThre)]);
-	if status && statusReverse
+	mFile1 = fullfile(defaultPara.Fdir, 'surf_matches', [Img1 '-' Img2 '.matchDense_' num2str(defaultPara.AbsThre) '_' num2str(defaultPara.RatioThre)]);
+	mFile2 = fullfile(defaultPara.Fdir, 'surf_matches', [Img2 '-' Img1 '.matchDense_' num2str(defaultPara.AbsThre) '_' num2str(defaultPara.RatioThre)]);
+	if ~isfile(mFile1) && ~isfile(mFile2)
 		SurfMatchTime = tic;
-		system(['./surfMatch.sh ' defaultPara.Fdir ' ' Img1 ' ' Img2 ' Dense ' num2str(defaultPara.AbsThre) ' ' num2str(defaultPara.RatioThre)]); 
+		RunSurfMatcher('Dense', defaultPara.Fdir, Img1, Img2, 'Dense', defaultPara.AbsThre, defaultPara.RatioThre);
 		disp(['		' num2str( toc( SurfMatchTime)) ' seconds.']);
-	end    
-	cd ..
+	end
 end
 % 4. Ransac
 if ~isempty(MeasR)
@@ -127,7 +122,7 @@ if isempty(matches)
    return;
 end    
 [D1 IND1] = PorjPosi2Depth(size(I1), size(ImgInfo(1).Model.Depth.FitDepth), f1(:,matches(1,:)), ImgInfo(1).Model.Depth.FitDepth);
-[D2 IND2] = PorjPosi2Depth(size(I2), size(ImgInfo(2).Model.Depth.FitDepth), f2(:,matches(2,:)), ImgInfo(1).Model.Depth.FitDepth);
+[D2 IND2] = PorjPosi2Depth(size(I2), size(ImgInfo(2).Model.Depth.FitDepth), f2(:,matches(2,:)), ImgInfo(2).Model.Depth.FitDepth);
 
 % Ensemble method to determine confidence of inliers
 fittingfn = @fundmatrix;
@@ -152,8 +147,8 @@ if isempty(matches)
 end
 % ------------------------------------------------------------------
 
-x_calib = [ inv(defaultPara.InrinsicK1)*[ f1(:,matches(1,:)); ones(1,length(matches))];...
-	      inv(defaultPara.InrinsicK2)*[ f2(:,matches(2,:)); ones(1,length(matches))]]; 
+x_calib = [ inv(defaultPara.InrinsicK1)*[ f1(:,matches(1,:)); ones(1,size(matches,2))];...
+	      inv(defaultPara.InrinsicK2)*[ f2(:,matches(2,:)); ones(1,size(matches,2))]]; 
 
 % Estimate F using NonLine LS on every inlier
 MatchDensityWeights1 = CalMatchDensityWeights(f1(:,matches(1,:)), max(size(I1))/defaultPara.radius2imageSizeRatio);
@@ -180,12 +175,16 @@ X_obj = (X_obj_1+X_obj_2)/2;
 
 % 5. Bundle Adjustment
 [R T X_obj_BA X_im_BA dist1_BA dist2_BA]=SparseBAWraper(defaultPara, R0(1:3,:), T0(1:3), [f1(:,matches(1,:)); f2(:,matches(2,:))], X_obj, ImgInfo, 1);
-if all(isnan( dist1_BA)) || isempty(R) || any(isnan(R(:)))
-	disp('BA failed');
-   	fail = 3;
-        return;
+if all(isnan( dist1_BA)) || isempty(R) || any(isnan(R(:))) || any(isnan(T(:))) || norm(T) < 1e-6
+	disp('BA failed or degenerate translation; using initial calibrated pose.');
+	R = R0(1:3,:);
+	T = T0(1:3);
+	X_im_BA = [f1(:,matches(1,:)); f2(:,matches(2,:))];
+	X_obj_BA = X_obj;
+	dist1_BA = zeros(1, size(matches, 2));
+	dist2_BA = zeros(1, size(matches, 2));
 end
-while length(X_im_BA) >= defaultPara.MinimumNumMatches
+while size(X_im_BA, 2) >= defaultPara.MinimumNumMatches
 	outlier_thre1 = prctile(dist1_BA,90);
 	outlier_thre2 = prctile(dist2_BA,90);
 	Outlier = logical(zeros( size( dist1_BA)));
@@ -228,10 +227,23 @@ end
 % modified the x_calib So that perfact triangulation but the image is distorted a little bit
 tempf1 = X_im_BA(1:2,:);
 tempf2 = X_im_BA(3:4,:);
-x_calib = [ inv(defaultPara.InrinsicK1)*[ tempf1; ones(1,length(tempf1))];...
-             inv(defaultPara.InrinsicK2)*[ tempf2; ones(1,length(tempf2))]];
+x_calib = [ inv(defaultPara.InrinsicK1)*[ tempf1; ones(1,size(tempf1,2))];...
+             inv(defaultPara.InrinsicK2)*[ tempf2; ones(1,size(tempf2,2))]];
 % ------------------
-[ lamda1 lamda2 Error] = triangulation( defaultPara, R, T, x_calib);
+[ lamda1 lamda2 Error] = TriangulateDepth( defaultPara, R, T, x_calib);
+validTri = isfinite(lamda1) & isfinite(lamda2) & (lamda1 > 0.05) & (lamda2 > 0.05) & isfinite(Error);
+if nnz(validTri) < 8
+    x_calib = [ inv(defaultPara.InrinsicK1)*[ f1(:,matches(1,:)); ones(1,size(matches,2))];...
+                inv(defaultPara.InrinsicK2)*[ f2(:,matches(2,:)); ones(1,size(matches,2))]];
+    R = R0(1:3,:);
+    T = T0(1:3);
+    [ lamda1 lamda2 Error] = TriangulateDepth( defaultPara, R, T, x_calib);
+    validTri = isfinite(lamda1) & isfinite(lamda2) & (lamda1 > 0.05) & (lamda2 > 0.05) & isfinite(Error);
+end
+matches = matches(:, validTri);
+lamda1 = lamda1(validTri);
+lamda2 = lamda2(validTri);
+x_calib = x_calib(:, validTri);
 
 % 8. modify ImgInfo.Model.Depth .... (not sure do it or not??????)
 [D1 IND1] = PorjPosi2Depth(size(I1), size(ImgInfo(1).Model.Depth.FitDepth), f1(:,matches(1,:)), ImgInfo(1).Model.Depth.FitDepth);

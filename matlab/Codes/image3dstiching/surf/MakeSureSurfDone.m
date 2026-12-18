@@ -38,31 +38,17 @@
 % */
 function MakeSureSurfDone(defaultPara, ImgInfo)
 
-file = dir([defaultPara.Fdir '/surf/*.surf']);
-fileDense = dir([defaultPara.Fdir '/surf/*.surfDense']);
 % This function Make Sure all the feature have been generated
 for i = 1:length(ImgInfo)
-    ImgName = strrep( ImgInfo(i).ExifInfo.name, '.jpg', '');
-    status = 0;
-    j = 1;
-    while ~status && j <= length(file)        
-        status = strcmp(file(j).name,[ImgName '.surf']);
-        j = j+1;
-    end    
-	if ~status
-		% Run surf matches
-		[status currdir] = system([ './surf/surfFeature_thre.sh ' defaultPara.Fdir ' ' ImgName ' ' num2str(defaultPara.surf.SparseThre) ' _']);        
+    ImgName = regexprep(ImgInfo(i).ExifInfo.name, '\.(jpg|jpeg|JPG|JPEG)$', '');
+    surfFile = fullfile(defaultPara.Fdir, 'surf', [ImgName '.surf']);
+    if ~isfile(surfFile)
+        GenerateSurfFeatures(defaultPara.Fdir, ImgName, defaultPara.surf.SparseThre, '_');
     end
 
-    status = 0;
-    j = 1;
-    while ~status && j <= length(fileDense)
-        status = strcmp(fileDense(j).name,[ImgName '.surfDense']);
-        j = j+1;
-    end    
-    
-	if ~status
-		% Run Dense surf matches
-		[status currdir] = system([ './surf/surfFeature_thre.sh ' defaultPara.Fdir ' ' ImgName ' ' num2str(defaultPara.surf.DenseThre) ' Dense']);
-	end
+    surfDenseFile = fullfile(defaultPara.Fdir, 'surf', [ImgName '.surfDense']);
+    if ~isfile(surfDenseFile)
+        GenerateSurfFeatures(defaultPara.Fdir, ImgName, defaultPara.surf.DenseThre, 'Dense');
+    end
+end
 end

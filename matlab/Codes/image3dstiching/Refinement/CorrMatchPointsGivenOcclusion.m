@@ -95,6 +95,14 @@ depthratioMax = 100;
     % Check if the Matches are not mutual discard the one with less Coeff(Cross-Corrolation value) ===============
     Matches = [ Matches1 [Matches2(3:4,:); Matches2(1:2,:)]];
     CoeffM = [ CoeffM1 CoeffM2];
+	if isempty(Matches)
+		Matches = zeros(4, 0);
+		CoeffM = zeros(2, 0);
+		if FlagEarlyStopCorrMatchPointsGivenOcclusion
+			save([defaultPara.Fdir '/data/' Img1 '_' Img2 '_' PostFixStrAfter '.mat'],'Matches','CoeffM');
+		end
+		return;
+	end
 	% Min used different algorithm than SurFeature Matches
 	[Inliers] = CleanMatch(Matches, CoeffM(1,:)); % choose the matches with higher Coeff is the matches is not mutual
 	[InliersReverse] = CleanMatch(Matches([3 4 1 2],Inliers), CoeffM(1,Inliers)); % choose the matches with higher Coeff is the matches is not mutual
@@ -105,6 +113,7 @@ depthratioMax = 100;
     if defaultPara.Flag.FlagRefinementDisp
 	figure; plotmatches(I1,I2,Matches(1:2,:), Matches(3:4,:),repmat(1:size(Matches,2),2,1), 'Stacking','v','Interactive', 3);
     end
+    defaultPara = ScaleIntrinsicsForImage(defaultPara, I1, I2);
 
 %    save([defaultPara.Fdir '/data/' Img1 '_' Img2 '_' PostFixStrAfter 'BeforeFiltering.mat'],'Matches','CoeffM');
 
@@ -129,7 +138,7 @@ end
 	tempf2 = Matches(3:4,Mark);
 	x_calib = [ inv(defaultPara.InrinsicK1)*[ tempf1; ones(1,size(tempf1,2))];...
 	inv(defaultPara.InrinsicK2)*[ tempf2; ones(1,size(tempf2,2))]];
-	[ lamda1 lamda2 Error] = triangulation( defaultPara, Pair.R, Pair.T, x_calib);
+	[ lamda1 lamda2 Error] = TriangulateDepth( defaultPara, Pair.R, Pair.T, x_calib);
 	% notice lamda re-scale to local model scale
 	lamda1 = lamda1./GlobalScale(1);
 	lamda2 = lamda2./GlobalScale(2);

@@ -68,11 +68,7 @@ Vector2Ipoint([ConSRough2],[defaultPara.Fdir '/surf/'],['RConSRough_' Img2]);
 
 % 3. Do match search with all combinations satisfying Constrain from 2) using ralative threshould
 tic;
-cd match
-pwd
-% system(['./surfMatchRConS.sh ' defaultPara.Fdir ' ' Img1 ' ' Img2 ' _ 0.3 0.7']);  
-system(['./surfMatchRConS.sh ' defaultPara.Fdir ' ' Img1 ' ' Img2 ' Dense ' '0.3 0.7']);    % Parameter still need to be changed//Min
-cd ..
+RunSurfMatcher('rcons', defaultPara.Fdir, Img1, Img2, 'Dense', 0.3, 0.7);
 toc
 
 % 4. Ransac

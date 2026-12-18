@@ -112,8 +112,8 @@ else
 	% 1) calculated the closed Depth and the Farest Depth that can be seen from Img2
 	%    find Two End points of Epipolar line on Img2
 	[ EndPointsImg2 ] = EndPointsFromF(F, x1, ScaleImg2);
-	[ EndPointsDepthImg1(1,:) dump Error] = triangulation( defaultPara, R1_2, T1_2, [x1; inv(defaultPara.InrinsicK1)*[EndPointsImg2(1:2,:); ones(1,K1)]]);
-	[ EndPointsDepthImg1(2,:) dump Error] = triangulation( defaultPara, R1_2, T1_2, [x1; inv(defaultPara.InrinsicK2)*[EndPointsImg2(3:4,:); ones(1,K1)]]);
+	[ EndPointsDepthImg1(1,:) dump Error] = TriangulateDepth( defaultPara, R1_2, T1_2, [x1; inv(defaultPara.InrinsicK1)*[EndPointsImg2(1:2,:); ones(1,K1)]]);
+	[ EndPointsDepthImg1(2,:) dump Error] = TriangulateDepth( defaultPara, R1_2, T1_2, [x1; inv(defaultPara.InrinsicK2)*[EndPointsImg2(3:4,:); ones(1,K1)]]);
 	EndPointsDepthImg1 = sort(EndPointsDepthImg1,1); % make the EndPointsDepthImg1 in acend order from top to bottom
 
 	% 2) prune depth range 
@@ -159,8 +159,8 @@ else
 	% 1) calculated the closed Depth and the Farest Depth that can be seen from Img1
 	%    find Two End points of Epipolar line on Img2
 	[ EndPointsImg1 ] = EndPointsFromF(F', x2, ScaleImg1);
-	[ EndPointsDepthImg2(1,:) dump Error] = triangulation( defaultPara, R2_1, T2_1, [x2; inv(defaultPara.InrinsicK1)*[EndPointsImg1(1:2,:); ones(1,K2)]]);
-	[ EndPointsDepthImg2(2,:) dump Error] = triangulation( defaultPara, R2_1, T2_1, [x2; inv(defaultPara.InrinsicK2)*[EndPointsImg1(3:4,:); ones(1,K2)]]);
+	[ EndPointsDepthImg2(1,:) dump Error] = TriangulateDepth( defaultPara, R2_1, T2_1, [x2; inv(defaultPara.InrinsicK1)*[EndPointsImg1(1:2,:); ones(1,K2)]]);
+	[ EndPointsDepthImg2(2,:) dump Error] = TriangulateDepth( defaultPara, R2_1, T2_1, [x2; inv(defaultPara.InrinsicK2)*[EndPointsImg1(3:4,:); ones(1,K2)]]);
 	EndPointsDepthImg2 = sort(EndPointsDepthImg2,1); % make the EndPointsDepthImg1 in acend order from top to bottom
 
 	% 2) prune depth range 

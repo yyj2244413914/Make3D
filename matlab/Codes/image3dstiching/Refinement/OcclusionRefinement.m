@@ -212,7 +212,7 @@ if defaultPara.Flag.FlagOccluDetect
                         tempf2 = Matches(3:4,Mark);
                         x_calib = [ inv(defaultPara.InrinsicK1)*[ tempf1; ones(1,size(tempf1,2))];...
                         inv(defaultPara.InrinsicK2)*[ tempf2; ones(1,size(tempf2,2))]];
-                        [ lamda1 lamda2 Error] = triangulation( defaultPara, Pair.R, Pair.T, x_calib);
+                        [ lamda1 lamda2 Error] = TriangulateDepth( defaultPara, Pair.R, Pair.T, x_calib);
                         % notice lamda re-scale to local model scale
                         lamda1 = lamda1./GlobalScale(1);
                         lamda2 = lamda2./GlobalScale(2);

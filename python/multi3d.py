@@ -1,366 +1,483 @@
 # -*- coding: utf-8 -*-
-"""Make3D 多图 3D 重建（Python）—— 按官方 image3dstiching 源码思路实现。
+"""Make3D 多图 3D 重建（Python）—— 对齐 Windows 移植版 MATLAB image3dstiching 管线。
 
-管线（每一步标注对应的官方源码文件/函数）：
-    1. 每张图：单图深度管线（= OneShot3dEfficient 的特征+回归部分，无 MRF）
-    2. 相邻图匹配：
-       a) SIFT 检测 + 双向比值筛选 + 互惠匹配        （≈ readSurf / symmatchRConS_thre）
-       b) 8 点法基础矩阵 RANSAC → 本质矩阵 → 位姿     （≈ GeneralRansac / getFnpt / EstPose）
-       c) 用单目预测深度把极线搜索区间压缩成短线段，
-          剔除落在区间外的匹配，重新估计位姿           （≈ CalMatchSearchRegin / Vector2Ipoint）
-       d) 三角化 + 重投影误差迭代剔点 + 位姿精化       （≈ SparseBAWraper 的两视图迭代 BA，简化版）
-       e) 用匹配点处预测深度做稳健尺度拟合             （≈ UniformDepthScale，简化版）
-    3. 链式复合位姿：R₂=R₁·R'，T₂=T₁−R₁·R'·T·s      （≈ PairReInferenceSepRender 的复合公式）
-    4. 输出：合并彩色点云 combined.ply + 每图网格 + 顶层 VRML 元模型 scene.wrl
-             （≈ BuildVrmlMetaModel 的 Inline + Transform 结构）
+完整流程（每步对应官方 image3dstiching 源码）：
+    1. 单图完整 MRF 推理（OneShot3dEfficient + ReportPlaneParaMRF）
+    2. 图像对匹配与几何估计：
+       - 对称 SIFT Lowe 比值互匹配（↔ surf/symmatchRConS_thre）
+       - 鲁棒 F（USAC_MAGSAC/RANSAC + rank-2 soft-L1 Sampson 精化）→ E → 4 位姿判别
+       - 稀疏两视图 LM Bundle Adjustment（支持横竖屏混合 K1/K2，↔ SparseBAWraper）
+       - 深度引导极线约束 & NCC 局部稠密匹配（↔ CalMatchSearchRegin / DenseMatch）
+       - 精确 1D 加权 L1 中位数尺度拟合（↔ UniformDepthScale）与地面高度（↔ CalGroundLevel）
+       - 屏幕空间加速 Möller-Trumbore 遮挡检测 + 遮挡区 NCC 补全（↔ FindOccluPair + CorrolationMatch）
+    3. 结合多视角三角化深度（PosiTriM + logistic 权重）对所有连通视图执行第 2 轮 MRF 再推理
+       （↔ PlaneParaMRFTriangulateOneShot）
+    4. 世界坐标系位姿链式复合（NegI 约定严格对齐 PairReInferenceSepRender.m）
+    5. 导出：每视角 *_mesh.wrl / *_mesh.ply / *_mesh.jpg / *_depth.npy / *_depth.png，
+             顶层 scene.wrl（VRML2 元模型，兼容 watch3D.py）与合并彩色网格/点云 combined.ply。
 
 用法：
-    python multi3d.py <图片文件夹> [-o 输出目录] [--params 参数目录]
-
-与官方实现的两点已知差异：
-    - 单图部分不含平面参数 MRF（见 README 单图版说明）；
-    - SIFT 替代 SURF（官方依赖 32 位 Linux 二进制，OpenCV 主包不含 SURF）；
-      两视图 BA 用 solvePnP 精化 + 重投影剔点近似（官方用 sba 库）。
+    python multi3d.py <图片文件夹或图片列表...> [-o 输出目录] [--params 参数目录] [--pairs a:b,b:c]
+    python multi3d.py input/test1.jpg input/test2.jpg input/test3.jpg -o output/multi_py
 """
 import argparse
+import json
 import os
 import sys
 import time
+from collections import deque
 
 import numpy as np
 
 from make3d import utils
-from make3d.features import gen_sups, texture_features, shape_features
-from make3d.predict import predict_depth_var
-from make3d.mesh import generate_rays, write_wrl, build_mesh, positions_and_texcoords
+from make3d.mesh import build_mesh, write_wrl, write_ply
+from make3d.mrf import run_complete_mrf
+from make3d.multiview import (
+    infer_single_view,
+    detect_sift_features,
+    reconstruct_pair,
+    pixel_to_grid_rc,
+)
 
-MIN_INLIERS = 30
-DEPTH_RANGE = (0.5, 2.0)      # CalMatchSearchRegin 用的深度不确定性区间（相对预测深度）
-SEARCH_MARGIN = 15.0          # 搜索线段邻域（像素）
+IMAGE_EXTS = ('.jpg', '.jpeg', '.png', '.bmp', '.JPG', '.JPEG', '.PNG', '.BMP')
 
 
 def _log(msg):
     print(msg, flush=True)
 
 
-# ---------------------------------------------------------------------------
-# 单图管线（同 make3d.py）
-# ---------------------------------------------------------------------------
-def infer_depth(img, P, D):
-    med_sup, sup1, sup2, sup3, tab = gen_sups(img, D)
-    Abs = texture_features(D, img, sup2, sup1, med_sup, P['FeaMax'], normalize=True)
-    fsup = shape_features(D, sup1, med_sup, tab, P['SFeaMax'])
-    depth, var = predict_depth_var(D, Abs, fsup, P['thiRow'], P['VarRow'])
-    finite = depth[np.isfinite(depth)]
-    closest, farest = 1.0, 1.5 * float(np.median(finite)) if finite.size else 250.0
-    depth_c = np.clip(np.nan_to_num(depth, nan=farest, posinf=farest, neginf=closest),
-                      closest, farest)
-    return depth_c, generate_rays(D), sup1
+def _resolve_inputs(inputs):
+    if not inputs:
+        inputs = [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'input')]
+    paths = []
+    for item in inputs:
+        p = os.path.abspath(item)
+        if os.path.isdir(p):
+            for f in sorted(os.listdir(p)):
+                if f.endswith(IMAGE_EXTS):
+                    paths.append(os.path.join(p, f))
+        elif os.path.isfile(p):
+            paths.append(p)
+        else:
+            raise FileNotFoundError('输入不存在: %s' % item)
+    # 保序去重
+    seen = set()
+    uniq = []
+    for p in paths:
+        norm = os.path.normcase(p)
+        if norm not in seen:
+            seen.add(norm)
+            uniq.append(p)
+    return uniq
 
 
-# ---------------------------------------------------------------------------
-# 相机模型工具（与官方 Camera/ 目录一致）
-# ---------------------------------------------------------------------------
-def pixel_to_ray(uv, D):
-    """uv: (N,2) 归一化像素坐标（u=列/W, v=1-行/H，原点在图像中心系）→ (N,3) 单位光线。"""
-    r = np.stack([D['a_default'] * (uv[:, 0] - D['Ox_default']),
-                  D['b_default'] * (uv[:, 1] - D['Oy_default']),
-                  np.ones(uv.shape[0])], axis=1)
-    return r / np.linalg.norm(r, axis=1, keepdims=True)
+def _colorize_depth(depth, out_size):
+    import matplotlib
+    matplotlib.use('Agg')
+    from PIL import Image
+    d = np.asarray(depth, dtype=np.float64)
+    finite = d[np.isfinite(d)]
+    lo, hi = (np.percentile(finite, 2), np.percentile(finite, 98)) if finite.size else (0.0, 1.0)
+    norm = np.clip((d - lo) / max(hi - lo, 1e-9), 0.0, 1.0)
+    rgb = matplotlib.colormaps['turbo'](norm)[..., :3]
+    pil = Image.fromarray((rgb * 255).astype(np.uint8))
+    return np.asarray(pil.resize((out_size[1], out_size[0]), Image.NEAREST))
 
 
-def ray_to_pixel(X, H, W, D):
-    """3D 点 (N,3)（相机系，z 向前）→ 像素坐标 (N,2)（u 列、v 行，从顶部计）。"""
-    u = (X[:, 0] / X[:, 2] / D['a_default'] + D['Ox_default']) * W
-    v = (1.0 - (X[:, 1] / X[:, 2] / D['b_default'] + D['Oy_default'])) * H
-    return np.stack([u, v], axis=1)
+def _write_combined_ply(ply_path, all_verts, all_cols, all_tris=None):
+    with open(ply_path, 'w', encoding='utf-8') as fp:
+        fp.write('ply\nformat ascii 1.0\n')
+        fp.write('element vertex %d\n' % all_verts.shape[0])
+        fp.write('property float x\nproperty float y\nproperty float z\n')
+        fp.write('property uchar red\nproperty uchar green\nproperty uchar blue\n')
+        if all_tris is not None and len(all_tris) > 0:
+            fp.write('element face %d\n' % all_tris.shape[0])
+            fp.write('property list uchar int vertex_indices\n')
+        fp.write('end_header\n')
+        for v, c in zip(all_verts, all_cols):
+            fp.write('%.6f %.6f %.6f %d %d %d\n'
+                     % (v[0], v[1], v[2], int(c[0]), int(c[1]), int(c[2])))
+        if all_tris is not None and len(all_tris) > 0:
+            for t in all_tris:
+                fp.write('3 %d %d %d\n' % (t[0], t[1], t[2]))
 
 
-def depth_grid_at(uv, depth):
-    """归一化像素坐标 → 55x305 深度网格的最近值。"""
-    r = np.clip(np.round(uv[:, 1] * 55 - 0.5).astype(int), 0, 54)
-    c = np.clip(np.round(uv[:, 0] * 305 - 0.5).astype(int), 0, 304)
-    return depth[r, c]
-
-
-# ---------------------------------------------------------------------------
-# 匹配（≈ readSurf + symmatch）
-# ---------------------------------------------------------------------------
-def detect_and_match(img1, img2):
-    """SIFT 检测 + 双向 Lowe 比值筛选 + 互惠匹配。返回 (kp1, kp2, uv1, uv2, des1, des2)。"""
+def _rodrigues_axis_angle(R):
     import cv2
-    sift = cv2.SIFT_create()
-    g1 = cv2.cvtColor(img1, cv2.COLOR_RGB2GRAY)
-    g2 = cv2.cvtColor(img2, cv2.COLOR_RGB2GRAY)
-    kp1, des1 = sift.detectAndCompute(g1, None)
-    kp2, des2 = sift.detectAndCompute(g2, None)
-    if des1 is None or des2 is None:
-        return None
-    bf = cv2.BFMatcher(cv2.NORM_L2)
-
-    def _ratio(des_a, des_b):
-        pairs = {}
-        knn = bf.knnMatch(des_a, des_b, k=2)
-        for m, n in knn:
-            if m.distance < 0.75 * n.distance:
-                pairs[m.queryIdx] = (m.trainIdx, m.distance)
-        return pairs
-
-    fwd = _ratio(des1, des2)
-    bwd = _ratio(des2, des1)
-    mutual = [i for i, (j, d) in fwd.items() if j in bwd and bwd[j][0] == i]
-    if len(mutual) < MIN_INLIERS:
-        return None
-    uv1 = np.array([[kp1[i].pt[0] / img1.shape[1],
-                     1.0 - kp1[i].pt[1] / img1.shape[0]] for i in mutual])
-    uv2 = np.array([[kp2[fwd[i][0]].pt[0] / img2.shape[1],
-                     1.0 - kp2[fwd[i][0]].pt[1] / img2.shape[0]] for i in mutual])
-    return mutual, uv1, uv2, des1, des2, kp1, kp2
+    rv, _ = cv2.Rodrigues(np.asarray(R, dtype=np.float64))
+    rv = rv.ravel()
+    ang = float(np.linalg.norm(rv))
+    if ang < 1e-9:
+        return np.array([0.0, 0.0, 1.0]), 0.0
+    return rv / ang, ang
 
 
-# ---------------------------------------------------------------------------
-# 位姿（≈ GeneralRansac / getFnpt / EstPose：8 点法 F → E → 分解）
-# ---------------------------------------------------------------------------
-def pose_from_matches(uv1, uv2, D):
-    import cv2
-    p1 = pixel_to_ray(uv1, D)[:, :2].astype(np.float32) / pixel_to_ray(uv1, D)[:, 2:3]
-    p2 = pixel_to_ray(uv2, D)[:, :2].astype(np.float32) / pixel_to_ray(uv2, D)[:, 2:3]
-    K = np.eye(3, dtype=np.float32)
-    # 官方用 8 点法估计 F（E=K2'FK1，K 为单位阵时 E=F）
-    F, mask = cv2.findFundamentalMat(p1, p2, method=cv2.FM_8POINT + cv2.FM_RANSAC,
-                                     ransacReprojThreshold=3e-4, confidence=0.999)
-    if F is None:
-        return None
-    n_in, R, t, _ = cv2.recoverPose(F, p1, p2, K, mask)
-    if n_in < MIN_INLIERS:
-        return None
-    keep = mask.ravel().astype(bool)
-    return R, t.ravel(), uv1[keep], uv2[keep]
+def _parse_pairs_arg(pairs_str, stems):
+    """解析 --pairs a:b,b:c（支持文件名或无扩展名 stem）→ [(idx1, idx2), ...]。"""
+    name_to_idx = {}
+    for idx, s in enumerate(stems):
+        name_to_idx[s] = idx
+        name_to_idx[s.lower()] = idx
+    out = []
+    for tok in pairs_str.split(','):
+        tok = tok.strip()
+        if not tok:
+            continue
+        if ':' in tok:
+            a, b = tok.split(':', 1)
+        elif '-' in tok:
+            a, b = tok.split('-', 1)
+        else:
+            raise ValueError('无法解析图像对 "%s"，请使用 name1:name2 格式' % tok)
+        sa = os.path.splitext(a.strip())[0]
+        sb = os.path.splitext(b.strip())[0]
+        if sa not in name_to_idx or sb not in name_to_idx:
+            raise ValueError('图像对中的名称不在输入列表里: %s, %s' % (sa, sb))
+        i, j = name_to_idx[sa], name_to_idx[sb]
+        if i != j:
+            out.append((i, j))
+    return out
 
 
-# ---------------------------------------------------------------------------
-# 深度约束搜索（≈ CalMatchSearchRegin + Vector2Ipoint）
-# ---------------------------------------------------------------------------
-def constrain_by_depth(uv1, uv2, depth1, R, t, H2, W2, D):
-    """把 img1 特征点的 3D 深度区间投影到 img2 成短线段，剔除偏离的匹配。
+def _compose_relative_pose(R_i, T_i, scale_i, pair_res, forward=True):
+    """与 PairReInferenceSepRender.m 严格等价的位姿与尺度复合公式：
 
-    img1 的点 X = d·r1，d ∈ [DEPTH_RANGE[0]·d_pred, DEPTH_RANGE[1]·d_pred]
-    → 投影到 img2 得到线段 [u2_near, u2_far]，匹配点需在其 SEARCH_MARGIN 邻域内。
+    已知 X_cam_b = R_ab @ X_cam_a + t_ab 且 local_a * s_a ≈ X_cam_a, local_b * s_b ≈ X_cam_b：
+        scale_b = (s_b / s_a) * scale_a
+        R_b = R_a @ R_ab^T
+        T_b = T_a + R_a @ (-R_ab^T @ (t_ab / s_a * scale_a))
     """
-    r1 = pixel_to_ray(uv1, D)
-    d_pred = depth_grid_at(uv1, depth1)
-    d_near = DEPTH_RANGE[0] * d_pred
-    d_far = DEPTH_RANGE[1] * d_pred
-    P_near = d_near[:, None] * r1
-    P_far = d_far[:, None] * r1
-    # X_cam2 = R @ X + t
-    p2_near = ray_to_pixel((R @ P_near.T).T + t, H2, W2, D)
-    p2_far = ray_to_pixel((R @ P_far.T).T + t, H2, W2, D)
-    # img2 匹配点的像素坐标
-    p2 = np.stack([uv2[:, 0] * W2, uv2[:, 1] * H2], axis=1)
-    # 点到线段的距离
-    seg = p2_far - p2_near
-    seg_len2 = np.sum(seg ** 2, axis=1)
-    t_frac = np.sum((p2 - p2_near) * seg, axis=1) / np.maximum(seg_len2, 1e-9)
-    t_frac = np.clip(t_frac, 0.0, 1.0)
-    proj = p2_near + t_frac[:, None] * seg
-    dist = np.linalg.norm(p2 - proj, axis=1)
-    return dist <= SEARCH_MARGIN
+    R_ab = pair_res['R']
+    t_ab = pair_res['t']
+    s_a, s_b = pair_res['s1'], pair_res['s2']
+    if not forward:
+        # 逆向 b -> a: R_ba = R_ab^T, t_ba = -R_ab^T @ t_ab
+        R_ab = R_ab.T
+        t_ab = -R_ab @ t_ab
+        s_a, s_b = s_b, s_a
+
+    scale_j = (s_b / max(s_a, 1e-6)) * scale_i
+    R_j = R_i @ R_ab.T
+    T_j = T_i + R_i @ (-R_ab.T @ (t_ab / max(s_a, 1e-6) * scale_i))
+    return R_j, T_j, float(scale_j)
 
 
-# ---------------------------------------------------------------------------
-# 迭代剔点 + 位姿精化（≈ SparseBAWraper 的两视图迭代，简化版）
-# ---------------------------------------------------------------------------
-def refine_pose(uv1, uv2, R, t, depth1, D, H2, W2, iters=2):
-    import cv2
-    p1n = pixel_to_ray(uv1, D)[:, :2].astype(np.float32)
-    p2n = pixel_to_ray(uv2, D)[:, :2].astype(np.float32)
-    K = np.eye(3, dtype=np.float32)
-    P1 = np.hstack([np.eye(3), np.zeros((3, 1))]).astype(np.float64)
-    P2 = np.hstack([R.astype(np.float64), t[:, None].astype(np.float64)])
-    for _ in range(iters):
-        # 三角化
-        X = cv2.triangulatePoints(P1, P2, p1n.T, p2n.T)
-        X = (X[:3] / X[3]).T
-        # 正深度 + 重投影误差
-        z1 = X[:, 2]
-        X2 = (R @ X.T).T + t
-        z2 = X2[:, 2]
-        e1 = np.linalg.norm(X[:, :2] / X[:, 2:3] - p1n, axis=1)
-        e2 = np.linalg.norm(X2[:, :2] / X2[:, 2:3] - p2n, axis=1)
-        keep = (z1 > 0) & (z2 > 0) & (e1 < 4e-3) & (e2 < 4e-3)
-        if keep.sum() < MIN_INLIERS:
-            break
-        # 用三角化点做 PnP 精化位姿（轻量 BA 近似）
-        Xk = X[keep].astype(np.float64)
-        p2k = p2n[keep].reshape(-1, 1, 2)
-        ok, rv, tv = cv2.solvePnP(Xk, p2k, K, None, flags=cv2.SOLVEPNP_ITERATIVE)
-        if ok:
-            R, _ = cv2.Rodrigues(rv)
-            t = tv.ravel().astype(np.float64)
-            P2 = np.hstack([R, t[:, None]])
-            p1n, p2n, uv1, uv2 = p1n[keep], p2n[keep], uv1[keep], uv2[keep]
-            break
-    return R.astype(np.float64), t, uv1, uv2
+def _select_pairs_auto(views, feats, min_inliers=18):
+    """当未指定 --pairs 时，按顺序邻接优先 + 全对候选自动建立最佳连通生成树。"""
+    n = len(views)
+    # 先测试所有相邻对，若顺序邻接已全连通且质量良好可避免不必要的全局 O(n^2) 计算
+    candidates = []
+    tested = set()
+    seq_edges = [(i, i + 1) for i in range(n - 1)]
+    for i, j in seq_edges:
+        tested.add((i, j))
+        _log('  探测邻接 %s <-> %s:' % (views[i]['stem'], views[j]['stem']))
+        res = reconstruct_pair(views[i], views[j], feats[i], feats[j],
+                               min_inliers=min_inliers, log_fn=_log)
+        if res is not None:
+            candidates.append((i, j, res))
+
+    # 检查 0..n-1 是否全部连通；若未全部连通且图像数 <= 12，补充测试其余图像对以防目录排序未按视角顺序
+    parent = list(range(n))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+            return True
+        return False
+
+    for i, j, _ in candidates:
+        union(i, j)
+
+    if len(set(find(k) for k in range(n))) > 1 and n <= 12:
+        for i in range(n):
+            for j in range(i + 1, n):
+                if (i, j) in tested:
+                    continue
+                res = reconstruct_pair(views[i], views[j], feats[i], feats[j],
+                                       min_inliers=min_inliers)
+                if res is not None:
+                    candidates.append((i, j, res))
+    return candidates
 
 
-# ---------------------------------------------------------------------------
-# 尺度估计（≈ UniformDepthScale 的稳健简化版：迭代剔除离群点后最小二乘）
-# ---------------------------------------------------------------------------
-def estimate_scale(R, t, uv1, uv2, depth1, rays1, depth2, rays2, D):
-    d1 = depth_grid_at(uv1, depth1)
-    d2 = depth_grid_at(uv2, depth2)
-    r1 = pixel_to_ray(uv1, D)
-    r2 = pixel_to_ray(uv2, D)
-    P1 = d1[:, None] * r1
-    P2 = d2[:, None] * r2
-    A = (R @ P1.T).T
-    # X2 = A + s·t → s·t = P2 - A → s = (P2 - A)·t / |t|²
-    s_all = ((P2 - A) @ t) / np.dot(t, t)
-    for _ in range(2):
-        med = np.median(s_all)
-        mad = np.median(np.abs(s_all - med)) + 1e-9
-        keep = np.abs(s_all - med) <= 3 * mad
-        if keep.sum() < MIN_INLIERS:
-            break
-        s_all = s_all[keep]
-    s = float(np.mean(s_all))
-    return s if np.isfinite(s) and abs(s) > 1e-6 else None
-
-
-# ---------------------------------------------------------------------------
-# 主流程（≈ main.m 的逐对 MetricRecon 结构）
-# ---------------------------------------------------------------------------
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='Make3D 多图 3D 重建（按官方 image3dstiching 思路）')
-    ap.add_argument('folder', nargs='?', default=None,
-                    help='输入图片文件夹（默认 python/input；图片两两有重叠，按文件名排序成链）')
-    ap.add_argument('-o', '--out', default=None, help='输出目录（默认 图片文件夹/multi_output）')
-    ap.add_argument('--params', default=None, help='Parameters 目录（默认自动查找）')
+    ap = argparse.ArgumentParser(
+        description='Make3D 多图 3D 重建（Windows MATLAB image3dstiching 完整 Python 复现）')
+    ap.add_argument('inputs', nargs='*',
+                    help='输入图片文件夹或图片路径列表（默认 python/input）')
+    ap.add_argument('-o', '--out', default=None,
+                    help='输出目录（默认 输入目录/multi_output）')
+    ap.add_argument('--params', default=None,
+                    help='Parameters 目录（默认自动查找 matlab/Parameters）')
+    ap.add_argument('--pairs', default=None,
+                    help='显式指定配对，例如 "test1:test2,test2:test3"（默认自动检测连通生成树）')
+    ap.add_argument('--min-inliers', type=int, default=18,
+                    help='最小几何内点数阈值（默认 18）')
+    ap.add_argument('--no-reinfer', action='store_true',
+                    help='跳过基于三角化深度的第 2 轮 MRF 再推理（仅测试对比用）')
     args = ap.parse_args(argv)
 
     t0 = time.time()
-    if args.folder is None:
-        args.folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'input')
-    folder = os.path.abspath(args.folder)
-    if not os.path.isdir(folder):
-        print('文件夹不存在:', folder)
+    try:
+        img_paths = _resolve_inputs(args.inputs)
+    except FileNotFoundError as exc:
+        print(str(exc))
         return 1
-    exts = ('.jpg', '.jpeg', '.png', '.bmp', '.JPG', '.PNG')
-    images = sorted([f for f in os.listdir(folder) if f.endswith(exts)])
-    if not images:
-        print('文件夹里没有图片')
+    if len(img_paths) < 2:
+        print('至少需要 2 张图片进行多图重建（当前找到 %d 张）' % len(img_paths))
         return 1
-    out_dir = os.path.abspath(args.out) if args.out else os.path.join(folder, 'multi_output')
+
+    if args.out:
+        out_dir = os.path.abspath(args.out)
+    else:
+        base_dir = (os.path.abspath(args.inputs[0])
+                    if args.inputs and os.path.isdir(args.inputs[0])
+                    else os.path.dirname(img_paths[0]))
+        out_dir = os.path.join(base_dir, 'multi_output')
     os.makedirs(out_dir, exist_ok=True)
 
-    P = utils.load_params(args.params or utils.find_params_dir())
+    params_dir = args.params or utils.find_params_dir()
+    _log('参数目录: %s' % params_dir)
+    P = utils.load_params(params_dir)
 
-    # ---- 第 1 步：每张图单图深度（OneShot3dEfficient 的特征+回归部分）----
+    # ---- 第 1 步：单图 MRF 推理 + SIFT 特征提取 ----
     views = []
-    for k, f in enumerate(images):
+    feats = []
+    stems = []
+    for idx, path in enumerate(img_paths):
         D = dict(utils.DEFAULTS)
-        img = utils.imread(os.path.join(folder, f))
-        _log('[%d/%d] %s (%dx%d)' % (k + 1, len(images), f, img.shape[1], img.shape[0]))
-        depth_c, rays, sup1 = infer_depth(img, P, D)
-        X = depth_c[..., None] * rays                     # 相机系点云（z 向前）
-        H, W = img.shape[:2]
-        ug = (np.arange(305) - 0.5) / 305
-        vg = (np.arange(55) - 0.5) / 55
-        uu = np.clip(np.round((ug[None, :] - D['Ox_default']) * W).astype(int), 0, W - 1)
-        vv = np.clip(np.round((1.0 - vg[:, None]) * H).astype(int), 0, H - 1)
-        colors = img[vv, uu]
-        views.append(dict(img=img, f=f, depth=depth_c, rays=rays, X=X, colors=colors, D=D))
-        _log('    深度 [%.2f, %.2f]，%.1f 秒' % (depth_c.min(), depth_c.max(), time.time() - t0))
+        img = utils.imread(path)
+        fname = os.path.basename(path)
+        stem = os.path.splitext(fname)[0]
+        stems.append(stem)
+        _log('[%d/%d] 单图 MRF 推理: %s (%dx%d)' % (idx + 1, len(img_paths), fname, img.shape[1], img.shape[0]))
+        v = infer_single_view(img, P, D)
+        v['fname'] = fname
+        v['stem'] = stem
+        pts, des = detect_sift_features(img)
+        views.append(v)
+        feats.append((pts, des))
+        fd = v['fit_depth']
+        _log('    FitDepth [min=%.2f, med=%.2f, max=%.2f], SIFT=%d, %.1f 秒'
+             % (float(np.min(fd)), float(np.median(fd)), float(np.max(fd)),
+                len(pts), time.time() - t0))
 
-    # ---- 第 2~3 步：逐对匹配 + 位姿 + 链式复合 ----
-    R_g, T_g = np.eye(3), np.zeros(3)
-    meta = []                       # (R_g, T_g, stem) 供元模型
-    global_pts, global_cols = [], []
-    skipped = []
-    for i, v in enumerate(views):
-        stem = os.path.splitext(v['f'])[0]
-        if i > 0:
-            prev = views[i - 1]
-            m = detect_and_match(prev['img'], v['img'])
-            if m is None:
-                _log('  [%s] 匹配不足，按独立视图拼接' % v['f'])
-                skipped.append(v['f'])
+    # ---- 第 2 步：图对几何、Bundle Adjustment、尺度拟合与遮挡精化 ----
+    _log('\n开始多视角配对几何与遮挡精化...')
+    pair_results = []
+    if args.pairs:
+        try:
+            pair_list = _parse_pairs_arg(args.pairs, stems)
+        except ValueError as exc:
+            print(str(exc))
+            return 1
+        for i, j in pair_list:
+            _log('  配对 %s <-> %s:' % (stems[i], stems[j]))
+            res = reconstruct_pair(views[i], views[j], feats[i], feats[j],
+                                   min_inliers=args.min_inliers, log_fn=_log)
+            if res is not None:
+                pair_results.append((i, j, res))
             else:
-                mutual, uv1, uv2, des1, des2, kp1, kp2 = m
-                got = pose_from_matches(uv1, uv2, v['D'])
-                if got is None:
-                    _log('  [%s] 位姿估计失败，按独立视图拼接' % v['f'])
-                    skipped.append(v['f'])
-                else:
-                    R, t, uv1, uv2 = got
-                    # CalMatchSearchRegin：用深度压缩搜索区间，剔除后重估
-                    H2, W2 = v['img'].shape[:2]
-                    keep = constrain_by_depth(uv1, uv2, prev['depth'], R, t, H2, W2, v['D'])
-                    _log('  [%s] 深度约束剔除 %d/%d 个匹配' % (v['f'], int((~keep).sum()), keep.size))
-                    if keep.sum() >= MIN_INLIERS:
-                        got2 = pose_from_matches(uv1[keep], uv2[keep], v['D'])
-                        if got2 is not None:
-                            R, t, uv1, uv2 = got2
-                    # SparseBAWraper：三角化 + 重投影剔点 + PnP 精化
-                    R, t, uv1, uv2 = refine_pose(uv1, uv2, R, t, prev['depth'],
-                                                 v['D'], H2, W2)
-                    # UniformDepthScale：稳健尺度拟合
-                    s = estimate_scale(R, t, uv1, uv2, prev['depth'], prev['rays'],
-                                       v['depth'], v['rays'], v['D'])
-                    if s is None:
-                        _log('  [%s] 尺度估计失败，按独立视图拼接' % v['f'])
-                        skipped.append(v['f'])
-                    else:
-                        R_g = R_g @ R
-                        T_g = T_g - R_g @ (t * s)
-                        _log('  [%s] 位姿 OK：%d 内点，尺度 %.2f' % (v['f'], uv1.shape[0], s))
-        pts = (R_g @ v['X'].reshape(-1, 3).T).T + T_g
-        global_pts.append(pts)
-        global_cols.append(v['colors'].reshape(-1, 3))
-        meta.append((R_g.copy(), T_g.copy(), stem))
+                _log('    [警告] 配对失败（内点不足或几何退化）')
+    else:
+        pair_results = _select_pairs_auto(views, feats, min_inliers=args.min_inliers)
 
-    # ---- 第 4 步：输出（合并点云 + 每图网格 + VRML 元模型）----
-    P_all = np.vstack(global_pts)
-    C_all = np.vstack(global_cols)
-    ply_path = os.path.join(out_dir, 'combined.ply')
-    with open(ply_path, 'w', encoding='utf-8') as fp:
-        fp.write('ply\nformat ascii 1.0\n')
-        fp.write('element vertex %d\n' % P_all.shape[0])
-        fp.write('property float x\nproperty float y\nproperty float z\n')
-        fp.write('property uchar red\nproperty uchar green\nproperty uchar blue\n')
-        fp.write('end_header\n')
-        for p, col in zip(P_all, C_all):
-            fp.write('%.4f %.4f %.4f %d %d %d\n' % (p[0], p[1], p[2], col[0], col[1], col[2]))
+    # ---- 第 3 步：构建连通生成树与世界位姿链式复合 ----
+    n_views = len(views)
+    # 按有效内点数降序选取最大生成树（同连通分量内部不形成矛盾环）
+    sorted_edges = sorted(pair_results, key=lambda x: len(x[2]['l1']), reverse=True)
+    parent = list(range(n_views))
 
-    for v in views:
-        D = v['D']
-        pos, tex = positions_and_texcoords(D, v['depth'])
-        verts, uvs, tris = build_mesh(pos, tex, np.full((55, 305), 1, dtype=np.int64))
-        stem = os.path.splitext(v['f'])[0]
-        write_wrl(os.path.join(out_dir, stem + '_mesh.wrl'), stem + '_mesh', verts, uvs, tris)
-        # 贴图 jpg（wrl 里引用了 ./<名>_mesh.jpg，watch3D 会把它内嵌作顶点色）
-        from PIL import Image
-        Image.fromarray(v['img']).save(os.path.join(out_dir, stem + '_mesh.jpg'), quality=95)
+    def _find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
 
-    # BuildVrmlMetaModel 结构：Transform{translation,children{Transform{rotation,Inline{url}}}}
+    tree_edges = []
+    for i, j, res in sorted_edges:
+        ri, rj = _find(i), _find(j)
+        if ri != rj:
+            parent[rj] = ri
+            tree_edges.append((i, j, res))
+
+    # 选择含视图 0（若 0 孤立则选最大连通分量中编号最小者）作为世界原点
+    comps = {}
+    for idx in range(n_views):
+        comps.setdefault(_find(idx), []).append(idx)
+    anchor_comp = max(comps.values(), key=lambda c: (0 in c, len(c), -min(c)))
+    anchor = 0 if 0 in anchor_comp else min(anchor_comp)
+
+    adj = {k: [] for k in range(n_views)}
+    for i, j, res in tree_edges:
+        adj[i].append((j, res, True))
+        adj[j].append((i, res, False))
+
+    poses = {anchor: (np.eye(3, dtype=np.float64), np.zeros(3, dtype=np.float64), 1.0)}
+    q = deque([anchor])
+    while q:
+        u = q.popleft()
+        Ru, Tu, su = poses[u]
+        for v_idx, res, fwd in adj[u]:
+            if v_idx in poses:
+                continue
+            Rv, Tv, sv = _compose_relative_pose(Ru, Tu, su, res, forward=fwd)
+            poses[v_idx] = (Rv, Tv, sv)
+            q.append(v_idx)
+
+    skipped = [stems[k] for k in range(n_views) if k not in poses]
+
+    # ---- 第 4 步：累积多视角三角化约束，执行第 2 轮 MRF 再推理 ----
+    tri_acc = {k: {'rays': [], 'depths': [], 'sups': []} for k in poses}
+    for i, j, res in pair_results:
+        if i in poses and j in poses:
+            # view i 局部约束：depth_local = l1 / s1
+            r_g1, c_g1 = pixel_to_grid_rc(res['pts1'], views[i]['H'], views[i]['W'])
+            tri_acc[i]['rays'].append(res['r1'])
+            tri_acc[i]['depths'].append(res['l1'] / max(res['s1'], 1e-6))
+            tri_acc[i]['sups'].append(views[i]['sup'][r_g1, c_g1])
+
+            # view j 局部约束：depth_local = l2 / s2
+            r_g2, c_g2 = pixel_to_grid_rc(res['pts2'], views[j]['H'], views[j]['W'])
+            tri_acc[j]['rays'].append(res['r2'])
+            tri_acc[j]['depths'].append(res['l2'] / max(res['s2'], 1e-6))
+            tri_acc[j]['sups'].append(views[j]['sup'][r_g2, c_g2])
+
+    if not args.no_reinfer:
+        _log('\n基于多视角三角化深度执行 MRF 再推理...')
+        for k in sorted(poses.keys()):
+            v = views[k]
+            if not tri_acc[k]['rays']:
+                continue
+            t_rays = np.vstack(tri_acc[k]['rays'])
+            t_deps = np.concatenate(tri_acc[k]['depths'])
+            t_sups = np.concatenate(tri_acc[k]['sups'])
+            valid = ((t_sups > 0) & np.isfinite(t_deps)
+                     & (t_deps > 0.1) & (t_deps < v['farest']))
+            if np.any(valid):
+                t_rays = t_rays[valid]
+                t_deps = t_deps[valid]
+                t_sups = t_sups[valid]
+                thresh = 0.1 * len(t_deps)
+                fit_new, ray_new, ray_ori_new, info_new = run_complete_mrf(
+                    v['D'], v['img'], v['raw_depth'], v['med_sup'],
+                    v['sup'], v['sup_ori'], v['text_sup'], v['sup2'],
+                    v['table'], v['sup_size'],
+                    tri_rays=t_rays, tri_depths=t_deps, tri_sups=t_sups,
+                    tri_count_thresh=thresh, return_info=True)
+                v['fit_depth'] = fit_new
+                v['ray'] = ray_new
+                v['ray_ori'] = ray_ori_new
+                v['info'] = info_new
+                _log('  [%s] 再推理 (%d 三角点) → FitDepth [%.2f, %.2f, %.2f], nan=%d'
+                     % (v['stem'], len(t_deps), float(np.min(fit_new)),
+                        float(np.median(fit_new)), float(np.max(fit_new)),
+                        int(np.isnan(fit_new).sum())))
+
+    # ---- 第 5 步：输出单图网格、scene.wrl 元模型与 combined.ply ----
+    NegI = np.diag([1.0, 1.0, -1.0])
+    from PIL import Image
+
+    all_verts, all_cols, all_tris = [], [], []
+    vert_offset = 0
+    pose_summary = []
+
     scene_path = os.path.join(out_dir, 'scene.wrl')
-    with open(scene_path, 'w', encoding='utf-8') as fp:
-        fp.write('#VRML V2.0 utf8\n')
-        for Rg, Tg, stem in meta:
-            import cv2
-            rv, _ = cv2.Rodrigues(Rg.astype(np.float64))
-            fp.write('Transform {\n  translation %.4f %.4f %.4f\n  children [\n'
-                     '    Transform {\n      rotation %.6f %.6f %.6f %.6f\n'
-                     '      children [ Inline { url "%s_mesh.wrl" } ]\n    }\n  ]\n}\n'
-                     % (Tg[0], Tg[1], Tg[2], rv[0, 0], rv[1, 0], rv[2, 0], np.linalg.norm(rv),
-                        stem))
+    with open(scene_path, 'w', encoding='utf-8') as sfp:
+        sfp.write('#VRML V2.0 utf8\n')
+        sfp.write('NavigationInfo {\n  headlight TRUE\n  type ["FLY", "ANY"]}\n\n')
+        sfp.write('Viewpoint {\n    position        0 0.0 0.0\n'
+                  '    orientation     0 0 0 0\n    fieldOfView     0.7\n'
+                  '    description "Original"}\n\n')
+
+        for k in sorted(poses.keys()):
+            v = views[k]
+            Rk, Tk, scale_k = poses[k]
+            stem = v['stem']
+            D = v['D']
+
+            # 局部网格坐标已乘上 scale_k（因此 scene.wrl 的 Transform 无需 scale 字段也能被 watch3D 正确渲染）
+            rr = np.transpose(v['ray'], (1, 2, 0))                  # 55x305x3
+            pos3 = (scale_k * v['fit_depth'])[..., None] * rr
+            pos3[..., 2] = -pos3[..., 2]                            # VRML -Z 约定
+            tc = rr[..., :2] / rr[..., 2:3]
+            tex3 = np.stack([tc[..., 0] / D['a_default'] + D['Ox_default'],
+                             tc[..., 1] / D['b_default'] + D['Oy_default']], axis=-1)
+            pos = np.transpose(pos3, (2, 0, 1))                     # 3x55x305
+            tex = np.transpose(tex3, (2, 0, 1))                     # 2x55x305
+
+            verts, uvs, tris = build_mesh(pos, tex, v['sup_ori'])
+            wrl_name = stem + '_mesh'
+            write_wrl(os.path.join(out_dir, wrl_name + '.wrl'), wrl_name, verts, uvs, tris)
+            write_ply(os.path.join(out_dir, wrl_name + '.ply'), verts, tris)
+            Image.fromarray(v['img']).save(os.path.join(out_dir, wrl_name + '.jpg'), quality=95)
+            np.save(os.path.join(out_dir, stem + '_depth.npy'), v['fit_depth'])
+            Image.fromarray(_colorize_depth(v['fit_depth'], (v['H'], v['W']))).save(
+                os.path.join(out_dir, stem + '_depth.png'))
+
+            # VRML 世界变换：NegI @ R @ NegI, NegI @ T
+            R_wrl = NegI @ Rk @ NegI
+            T_wrl = NegI @ Tk
+            axis, ang = _rodrigues_axis_angle(R_wrl)
+
+            sfp.write('Transform {\n'
+                      '  translation %.6f %.6f %.6f\n'
+                      '  children [\n'
+                      '    Transform {\n'
+                      '      rotation %.6f %.6f %.6f %.6f\n'
+                      '      children [ Inline { url "%s.wrl" } ]\n'
+                      '    }\n'
+                      '  ]\n'
+                      '}\n' % (T_wrl[0], T_wrl[1], T_wrl[2],
+                                axis[0], axis[1], axis[2], ang, wrl_name))
+
+            # 合并网格与顶点采样色（同样位于 VRML 世界坐标）
+            vw = (R_wrl @ verts.T).T + T_wrl[None, :]
+            cu = np.clip(np.round(uvs[:, 0] * (v['W'] - 1)).astype(np.int64), 0, v['W'] - 1)
+            cv_px = np.clip(np.round((1.0 - uvs[:, 1]) * (v['H'] - 1)).astype(np.int64), 0, v['H'] - 1)
+            cols = v['img'][cv_px, cu]
+            all_verts.append(vw)
+            all_cols.append(cols)
+            all_tris.append(tris + vert_offset)
+            vert_offset += len(vw)
+
+            pose_summary.append({
+                'name': v['fname'],
+                'scale': round(scale_k, 5),
+                'T': [round(float(x), 4) for x in Tk],
+                'R': [[round(float(x), 6) for x in row] for row in Rk],
+                'fit_depth_min': round(float(np.min(v['fit_depth'])), 3),
+                'fit_depth_median': round(float(np.median(v['fit_depth'])), 3),
+                'fit_depth_max': round(float(np.max(v['fit_depth'])), 3),
+            })
+            _log('  [%s] scale=%.4f T=[%.3f, %.3f, %.3f]'
+                 % (v['stem'], scale_k, Tk[0], Tk[1], Tk[2]))
+
+    ply_path = os.path.join(out_dir, 'combined.ply')
+    _write_combined_ply(ply_path, np.vstack(all_verts), np.vstack(all_cols), np.vstack(all_tris))
+
+    summary_path = os.path.join(out_dir, 'reconstruction_info.json')
+    with open(summary_path, 'w', encoding='utf-8') as fp:
+        json.dump({
+            'anchor': stems[anchor],
+            'stitched': pose_summary,
+            'skipped': skipped,
+            'elapsed_sec': round(time.time() - t0, 2),
+        }, fp, ensure_ascii=False, indent=2)
 
     if skipped:
-        _log('警告：以下图片与相邻图匹配失败，按独立视图拼接：%s' % ', '.join(skipped))
-    _log('完成。总耗时 %.1f 秒' % (time.time() - t0))
-    _log('合并点云: %s' % ply_path)
-    _log('VRML 元模型: %s' % scene_path)
+        _log('\n[注意] 以下图片与主连通图未匹配成功，已跳过拼接: %s' % ', '.join(skipped))
+    _log('\n完成！总耗时 %.1f 秒' % (time.time() - t0))
+    _log('合并彩色网格: %s' % ply_path)
+    _log('VRML 元模型:  %s（可用 watch3D.py 查看）' % scene_path)
     return 0
 
 

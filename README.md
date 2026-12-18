@@ -20,15 +20,17 @@ Ashutosh Saxena, Min Sun, Andrew Y. Ng — *IEEE TPAMI, vol. 30, no. 5, 2009*
 Make3D/
 ├── Make3D_paper.pdf      论文原文
 ├── Assets/               示例图片（pic1/2/3.png）
+├── watch3D.py            浏览器 3D 模型查看器（支持单图 .wrl 与多图元模型）
 ├── matlab/
-│   ├── Codes/            官方 MATLAB 源码（LearningCode + third_party + …）
+│   ├── Codes/            官方 MATLAB 源码（LearningCode + image3dstiching + third_party）
 │   └── Parameters/       官方学习参数（18 个 .mat，推理必需）
-├── python/               Python 复现（无需 MATLAB）
-│   ├── make3d.py         主入口
-│   ├── make3d/           实现包（filters / features / predict / mesh …）
+├── python/               Python 复现（无需 MATLAB，含完整 MRF 与多图重建）
+│   ├── make3d.py         单图重建入口（完整平面参数 MRF）
+│   ├── multi3d.py        多图重建入口（匹配 / BA / 尺度 / 遮挡精化 / MRF 再推理）
+│   ├── make3d/           实现包（filters / features / predict / mrf / solver / multiview / mesh）
 │   └── requirements.txt
 └── docs/
-    └── image3dstiching_analysis.md   官方多图拼接版本的分析与 bug 清单
+    └── image3dstiching_analysis.md   官方多图拼接版本的分析与修复记录
 ```
 
 ---
@@ -39,26 +41,28 @@ Make3D/
 
 ```bash
 cd python
-pip install -r requirements.txt     # numpy scipy scikit-image pillow matplotlib
+pip install -r requirements.txt     # numpy scipy scikit-image pillow matplotlib opencv-python
 ```
 
-### 运行
+### 单图重建（完整平面参数 MRF）
 
 ```bash
-python make3d.py ../Assets/pic1.png -o output
+python make3d.py input/test1.jpg -o output
 # 可选参数：
 #   --params <目录>   指定 Parameters 目录（默认自动找 ../matlab/Parameters）
+#   --no-mrf          跳过平面参数 MRF（仅输出学习深度基线）
 #   --no-mesh         跳过 3D 网格输出
 #   --no-viz          跳过可视化输出
 ```
 
-单张图约 1–3 分钟（最耗时的 17 通道滤波器组是在官方训练分辨率 2272×1704 上计算的）。
+Python 单图版已完整复现官方 **TextSup 子分割 + LoG 直线检测 + SupRayAlign 光线缝合 + 两轮 `SigmoidLogBarrierSolver` 平面参数 MRF**，与 MATLAB `FitDepth` 精度对齐。
 
 ### 输出（`-o` 目录，默认图片同目录）
 
 | 文件 | 内容 |
 |---|---|
-| `<名>_depth.npy` | 55×305 深度图（米） |
+| `<名>_depth.npy` | 55×305 最终深度图（FitDepth，米） |
+| `<名>_depth_pred.npy` | 55×305 回归初值深度（MRF 前） |
 | `<名>_depth.png` | 深度可视化（放大到原图尺寸，turbo 色图） |
 | `<名>_mesh.wrl` | **3D 模型**（VRML2，与官方格式一致） |
 | `<名>_mesh.ply` | 3D 模型（PLY，MeshLab/CloudCompare 可开） |
@@ -69,63 +73,54 @@ python make3d.py ../Assets/pic1.png -o output
 
 ```bash
 python watch3D.py output/<名>_mesh.wrl        # 仓库根目录下的浏览器查看器（离线）
+python watch3D.py output/multi_py/scene.wrl   # 查看多图场景（同样支持 MATLAB Multi_*.wrl）
 ```
 
 （`watch3D.py` 会把模型 + 贴图打包成自包含 HTML 并用浏览器打开；也可用 [3dviewer.net](https://3dviewer.net) 打开 `.wrl`。）
 
-### 多图重建（按官方 image3dstiching 源码思路实现）
+### 多图重建（对齐 Windows 移植版 `image3dstiching` 完整管线）
 
 ```bash
-# 把有重叠的照片放进 python/input/（默认输入目录，按文件名排序成链）
-python multi3d.py input -o output/多图
-# 或不带参数（默认读 python/input/）
-python multi3d.py
+# 指定重叠视图列表，或传入图片目录（支持 --pairs "test1:test2,test2:test3" 手动配对）
+python multi3d.py input/test1.jpg input/test2.jpg input/test3.jpg -o output/multi_py
+# 或读取整个文件夹（自动检测连通生成树，自动跳过无关孤立图像）
+python multi3d.py input -o output/multi_py
 ```
 
-实现结构（每一步对应官方源码函数，详见 `docs/image3dstiching_analysis.md`）：
+实现结构（完整对应 `matlab/Codes/image3dstiching`）：
 
-| 官方环节 | 本实现 |
+| 官方环节 | 本实现（`make3d/multiview.py` & `multi3d.py`） |
 |---|---|
-| 单图深度（OneShot3dEfficient） | 同单图版管线（无 MRF，见上文差异说明） |
-| SURF 匹配 + 互惠筛选（readSurf/symmatch） | SIFT + 双向 Lowe 比值 + 互惠（官方 SURF 依赖 32 位 Linux 二进制） |
-| 8 点法 F + RANSAC → E → 位姿（GeneralRansac/getFnpt/EstPose） | findFundamentalMat(FM_8POINT+RANSAC) + recoverPose |
-| **深度约束搜索**（CalMatchSearchRegin） | 用预测深度区间把极线压缩成短线段，剔除区间外匹配后重估位姿 |
-| 两视图 BA 迭代剔点（SparseBAWraper） | 三角化 + 重投影误差剔点 + solvePnP 位姿精化（简化版 BA） |
-| 尺度桥（UniformDepthScale） | 匹配点处预测深度的稳健尺度拟合（中位数 + MAD 剔点 + 最小二乘） |
-| 链式位姿复合 + VRML Inline 元模型（PairReInferenceSepRender/BuildVrmlMetaModel） | 同一复合公式，输出 `scene.wrl` 元模型 |
+| 单图深度与 MRF（`OneShot3dEfficient`） | 完整 `infer_single_view`（含 2 轮平面参数 MRF） |
+| 特征匹配（`readSurf` / `symmatchRConS_thre`） | SIFT + 双向 Lowe 比值 + 互惠筛选 + 去重 |
+| 鲁棒几何（`EnsembleRansac` / `getFnpt` / `EstPose`） | USAC_MAGSAC/RANSAC + rank-2 soft-L1 Sampson 精化 + E 4 位姿判别 |
+| 稀疏 Bundle Adjustment（`SparseBAWraper` / `sba`） | `scipy.optimize.least_squares` 稀疏 Jacobian LM 优化（支持横竖屏混合 `K1/K2`） + 迭代剔点 |
+| 深度约束与稠密匹配（`CalMatchSearchRegin` / `DenseMatch`） | 单目深度区间投影线段筛选 + 极线局部 NCC 稠密匹配补充 |
+| 尺度桥与地面高度（`UniformDepthScale` / `CalGroundLevel`） | 精确 1D 加权 L1 中位数求解 `s1, s2` 与地面高度估计 |
+| 射线遮挡检测与精化（`FindOccluPair` / `CorrolationMatch`） | 屏幕空间包围盒加速 Möller-Trumbore 遮挡检测 + 遮挡区 NCC 极线补全 |
+| 多视角 MRF 再推理（`PlaneParaMRFTriangulateOneShot`） | `run_complete_mrf(..., tri_rays, tri_depths, tri_sups)`（`PosiTriM` + logistic 权重） |
+| 链式位姿复合与元模型（`PairReInferenceSepRender` / `BuildVrmlMetaModel`） | `NegI` 坐标系严格复合，导出 `scene.wrl` + `combined.ply` + `reconstruction_info.json` |
 
 输出：
 
 | 文件 | 内容 |
 |---|---|
-| `combined.ply` | 合并的**彩色点云**（MeshLab/CloudCompare 可开） |
-| `scene.wrl` | 顶层 VRML 元模型（Transform + Inline，对应官方结构） |
-| `<名>_mesh.wrl` | 每张图各自的 3D 网格 |
-
-> 注意：与官方一致，本实现是**增量链式拼接**（无全局 BA），误差沿链累积；相邻图
-> 匹配失败（重叠不足）时会警告并作为独立视图保留。纯平移的退化位形下相对旋转有歧义，
-> 建议拍摄时带一点相机旋转。
+| `combined.ply` | 合并的**彩色三角网格/点云**（MeshLab/CloudCompare 可开） |
+| `scene.wrl` | 顶层 VRML 元模型（`Transform` + `Inline`，`watch3D.py` 可直接预览） |
+| `<名>_mesh.wrl` / `.ply` / `.jpg` | 各视角缩放后的 3D 网格与贴图 |
+| `reconstruction_info.json` | 各视角世界位姿 `R`、`T`、尺度与 `FitDepth` 统计 |
 
 ### 实现说明（与 MATLAB 版逐模块对齐）
 
 | MATLAB | Python | 说明 |
 |---|---|---|
 | `gen_Sup_efficient` + `segmentImgOpt` mex | `make3d/features.py:gen_sups` | 3 尺度 Felzenszwalb 图割（skimage 同算法），小超像素合并 + 邻接表（`premerge`） |
-| `calculateFilterBanks_old` | `make3d/filters.py` | 17 通道滤波组（9 Laws + 2 色度 + 6 Navatia-Babu），conv2 'valid' + 边缘复制 + 绝对值 |
-| `GenTextureFeature_InnerMulSup` | `make3d/features.py:texture_features` | 3 尺度 × H2/H4 共 102 维纹理特征（scale-1 用主导超像素掩码窗口均值，与原 mex 一致）+ 地面特征 + 超像素列 |
-| `f_sup_old` | `make3d/features.py:shape_features` | 13 维形状特征（保留官方"SFeaMax 复用第 5 个"的怪癖） |
-| `gen_predicted` | `make3d/predict.py:predict_depth_var` | log 空间线性回归 `depth=exp(w·[1;fea])`，权重按图像行分组（525×55） |
-| `gen_predicted_GS_efficient` | `make3d/predict.py:predict_ground_sky` | 逐行逻辑回归（11 个批次权重文件） |
-| `GenerateRay` / `im_cr2w_cr` | `make3d/mesh.py` | 相机光线、3D 位置、纹理坐标 |
-| `WrlFacestHroiReduce` mex | `make3d/mesh.py:build_mesh` | 边界顶点 + 三角面 + WRL/PLY 输出 |
-
-**与 MATLAB 版的两点差异（有意简化）**：
-
-1. **不含平面参数 MRF**（`ReportPlaneParaMRF_Conditioned` 的 L1 优化）与 `SupRayAlign` 直线对齐——Python 版直接输出每超像素回归深度（即论文中"无 MRF 基线"），深度图呈超像素块状属预期现象。
-2. 官方默认 `SkyThreshold=1` 使天空掩码恒为 False（sigmoid 恒 <1），`CleanedSupNew` 因此为空操作——Python 版忠实保留了这一行为。
-
-**正确性验证**：`validate/` 目录内是与 MATLAB 版逐模块对比的脚本（滤波器组、窗口均值 mex、特征向量、深度图）。在示例图 pic1.png 上，Python 与 MATLAB 的
-`Predicted.depthMap` 对比：**相关系数 0.99995，中位相对误差 0.12%**（残余差异来自 Felzenszwalb 标签编号顺序与插值舍入，不影响精度）。
+| `calculateFilterBanks_old` | `make3d/filters.py` | 17 通道滤波组（9 Laws + 2 色度 + 6 Navatia-Babu），conv2 `'valid'` + 边缘复制 + 绝对值 |
+| `GenTextureFeature_InnerMulSup` | `make3d/features.py:texture_features` | 3 尺度 × H2/H4 共 102 维纹理特征 + TextSup + 地面特征 |
+| `f_sup_old` | `make3d/features.py:shape_features` | 13 维形状特征 |
+| `gen_predicted` / `gen_predicted_GS_efficient` | `make3d/predict.py` | 逐行 log 线性回归（深度/方差）+ 地面/天空逻辑回归 |
+| `ReportPlaneParaMRF_Conditioned` + `SigmoidLogBarrierSolver` | `make3d/mrf.py` & `make3d/solver.py` | 直线段对齐 + 2 轮稀疏牛顿 log-barrier L1 优化（支持多视角 `PosiTriM`） |
+| `GenerateRay` / `im_cr2w_cr` / `WrlFacestHroiReduce` | `make3d/mesh.py` | 相机光线、边界顶点 + 三角面 + WRL/PLY 输出 |
 
 ---
 
@@ -172,16 +167,34 @@ OneShot3dEfficient('./test.jpg', './')
 
 ---
 
-## 三、官方多图拼接版本（image3dstiching）
+## 三、MATLAB 多图拼接版（`image3dstiching`，已移植至 Windows）
 
-官方包还带一个"多张图拼成大场景"的版本（论文 [2]）。它**不是全局 SfM**，而是
-「成对增量链式拼接」：SURF 匹配 → 双视点位姿/BA → 用单目深度做尺度桥
-（UniformDepthScale）→ 逐对复合位姿 → VRML `Inline` 拼进同一世界系。
+官方包中的"多图拼接重建"模块（论文 [2]）原先依赖 2007 年 Linux 32 位二进制（SURF、SBA、SeDuMi）和大量 Unix shell 调用。本仓库已完成 **Windows + MATLAB R2024a 全链路移植与端到端跑通**：
 
-该代码（2007 年）作为算法参考价值高，但**在现代环境无法直接运行**：入口参数个数
-不符、10+ 处未定义变量、1 处语法错误、7 个缺失函数、SURF/SBA/SeDuMi 二进制缺失、
-60+ 处 Unix 命令。完整分析与 235 条 bug 清单（含修复优先级）见
-**[docs/image3dstiching_analysis.md](docs/image3dstiching_analysis.md)**。
+### 运行
+
+```matlab
+% 直接运行试跑脚本（默认使用 Data/mytest 或从 python/input 拷贝 test1~test3.jpg）
+run('<仓库根>/matlab/Codes/image3dstiching/try_multi.m')
+```
+
+或在命令行执行：
+
+```powershell
+D:\MatLab\bin\matlab.exe -batch "run('e:\一些论文\Make3D\matlab\Codes\image3dstiching\try_multi.m')"
+```
+
+### Windows `image3dstiching` 核心改造清单
+
+| 模块 / 文件 | 改造内容 |
+|---|---|
+| `SURF-V1.0.8/*.exe` + `surf/GenerateSurfFeatures.m` | 修复 C++ 源码越界读与栈溢出并静态编译 Win64 匹配器（`symmatchRConS_thre.exe`、`OcluMatchRConS_thre.exe` 等），用 MATLAB `detectSURFFeatures`/`extractFeatures` 生成 128 维 Upright SURF 特征 |
+| `sba-1.3/demo/eucsbademo.exe` + `SparseBAWraper.m` | 按 `_WIN64` ILP64 ABI 适配 MATLAB `libmwlapack`/`libmwblas` 并静态编译；`SparseBAWraper` 增加跨内参/横竖屏混合视图（`K2 -> K1`）虚拟像素归一化 |
+| `LearningCode/Inference/SigmoidLogBarrierSolver.m` & `PlaneParaMRFTriangulateOneShot.m` | 用原生 `linprog` 可行起点 + 稀疏牛顿 log-barrier + `MAX_OUTER_ITER=30` + Hessian 正则化替代 YALMIP/SeDuMi |
+| `useful/{UniformDepthScale.m, ScaleIntrinsicsForImage.m, TriangulateDepth.m, SolveOccluPoint.m}` | 加权 1D L1 中位数尺度求解、横竖屏自适应内参缩放、向量化 Möller-Trumbore 射线求交，以及修复 MATLAB 内置函数命名冲突（`kovesi_ransac.m` / `TriangulateDepth.m`） |
+| `Occlu/{FindOccluPoint.m, CorrolationMatch.m}` | 过滤无效/天空深度、预分配并均匀子采样候选射线，消除多图再推理塌缩与长时间卡死 |
+
+更多历史问题分析可参阅 **[docs/image3dstiching_analysis.md](docs/image3dstiching_analysis.md)**。
 
 ---
 

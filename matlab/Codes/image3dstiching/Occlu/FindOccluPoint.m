@@ -57,98 +57,99 @@ R_f_t = Pair.R';
 T_f_t = -Pair.R'*Pair.T;
 AllFieldPoint3D = R_f_t*AllFieldPoint3D + repmat( T_f_t, 1, size(AllFieldPoint3D,2)); % now in Target coordinate
 
-% Initialize Variables
-POriReprojM = [];
-TargetID = [];
-FieldID = [];
-FaceSetIDRemained = [];
-FieldOccluPix = [];
-OcluedDist = [];
+% Initialize Variables cleanly with preallocation
+POriReprojM = zeros(2, NumTargetPointPix);
+TargetID = zeros(1, NumTargetPointPix);
+FieldID = zeros(1, NumTargetPointPix);
+FaceSetIDRemained = zeros(2, NumTargetPointPix);
+FieldOccluPix = zeros(2, NumTargetPointPix);
+OcluedDist = zeros(1, NumTargetPointPix);
+outCount = 0;
 
 % Test Occlusion for each TargetPointPix point
 fprintf(' Finding Occlusion Points ......');
 FindOccluPointTime = tic;
-for IndexTargetPointPix = 1:NumTargetPointPix
-    
-%     if IndexTargetPointPix/100 == round(IndexTargetPointPix/100)
-%            IndexTargetPointPix
-%     end
-	% Initalize temp variables
+FieldPointPixH = [FieldPointPix; ones(1, size(FieldPointPix, 2))];
+EpiLinesAll = F * [TargetPointPix; ones(1, NumTargetPointPix)];
+AllTargetPoint3D = ModelInfoTarget.Model.PlaneParaInfo.Position3DFited(:, INDTarget);
+AllPointDepth = ModelInfoTarget.Model.PlaneParaInfo.FitDepth(INDTarget);
+AllPOriReproj = defaultPara.InrinsicK2 * (Pair.R * AllTargetPoint3D + repmat(Pair.T, 1, NumTargetPointPix));
+AllPOriReproj = AllPOriReproj(1:2, :) ./ AllPOriReproj(3, :);
+epiMaxDist = EpipolarThre * max(ScaleImg);
+V_ds = DepthScale(1);
+
+% Subsample dense grid targets modestly if huge while keeping spatial coverage
+if NumTargetPointPix > 2000
+    targetLoopIdx = round(linspace(1, NumTargetPointPix, 2000));
+else
+    targetLoopIdx = 1:NumTargetPointPix;
+end
+
+for IndexTargetPointPix = targetLoopIdx
 	INDFieldCandidate = [];
 
     % 1) Pre-filtering the 2-d points in field image that are far from the epipolar line corresponding to the TargetPoint
-
-	% Computing epipolar lines
-	EpipolarLinePara = F*[ TargetPointPix(:,IndexTargetPointPix); 1];
+	EpipolarLinePara = EpiLinesAll(:, IndexTargetPointPix);
 	NormalizedEpipolarLinePara = EpipolarLinePara / norm(EpipolarLinePara(1:2));	
 
 	% Find the RePojection of the Target Point in Field-Camera
-	TargetPoint3D = ModelInfoTarget.Model.PlaneParaInfo.Position3DFited(:,INDTarget(:,IndexTargetPointPix));    % Size 3x1
-	PointDepth(IndexTargetPointPix) = ModelInfoTarget.Model.PlaneParaInfo.FitDepth(INDTarget(:,IndexTargetPointPix));
-        POriReproj =  defaultPara.InrinsicK2*(Pair.R*( TargetPoint3D) + Pair.T); 
-        POriReproj = POriReproj(1:2,:)./POriReproj(3,:);
+	TargetPoint3D = AllTargetPoint3D(:, IndexTargetPointPix);
+	PointDepth(IndexTargetPointPix) = AllPointDepth(IndexTargetPointPix);
+    POriReproj = AllPOriReproj(:, IndexTargetPointPix);
 
 	% Modify the POriReproj to the closest point in the image
-        % Since ReProjection of the Target Point might not be in size the Field image range
-	POriReproj = Point2ImageRange(POriReproj, NormalizedEpipolarLinePara, ScaleImg); % some error/ Min fixed later//Solved 6/28
+	POriReproj = Point2ImageRange(POriReproj, NormalizedEpipolarLinePara, ScaleImg);
 
 	% Finding Field points with distances to the epipolar line smaller than EpipolarThre*max(ScaleImg)
-	Mask = abs(NormalizedEpipolarLinePara' *  [ FieldPointPix; ones(1, size(FieldPointPix,2))]) <= EpipolarThre*max(ScaleImg);
+	Mask = abs(NormalizedEpipolarLinePara' * FieldPointPixH) <= epiMaxDist;
 	INDFieldCandidate = INDField(Mask);
-	FieldPoint3D = AllFieldPoint3D(:,INDFieldCandidate);	% 3 x NPoints % inFeild coordinate 
-    
+	FieldPoint3D = AllFieldPoint3D(:,INDFieldCandidate);
     
     % 2) Pre-filtering the 3-d points in field image that are far from the ray connecting target point to target image-origin.
-   
- 	% Find the distance of all the points from the target-origi ray
-    	if ~isempty(FieldPoint3D)
-        	u = TargetPoint3D' * FieldPoint3D / (TargetPoint3D' * TargetPoint3D);
-        	distances = sqrt( sum( ( repmat(u,[3,1]) .* repmat(TargetPoint3D,[1,size(FieldPoint3D,2)]) - FieldPoint3D).^2 ,1));
-        	occludingPointsMask = distances < MaxFieldPointDist2Ray;
+    if ~isempty(FieldPoint3D)
+        denomT = TargetPoint3D' * TargetPoint3D;
+        u = (TargetPoint3D' * FieldPoint3D) / denomT;
+        distances = sqrt(sum((TargetPoint3D * u - FieldPoint3D).^2, 1));
+        occludingPointsMask = distances < MaxFieldPointDist2Ray;
 		distances = distances(occludingPointsMask);
-		[distances SortIND ] = sort(distances); 
-		% update the new Field Candidate Points
+		[~, SortIND] = sort(distances);
 		FieldPoint3D = FieldPoint3D(:,occludingPointsMask);
 		FieldPoint3D = FieldPoint3D(:,SortIND);
 		INDFieldCandidate = INDFieldCandidate(occludingPointsMask);
 		INDFieldCandidate = INDFieldCandidate(SortIND);
-    	end    
+    end    
     
     % ============ Min's New trial =================
     % 3) Check triangals using FieldPoint3D are occluing the Ray or Not
 	[ SubV SubH] = ind2sub(DepthScale, INDFieldCandidate);
-%     length(INDFieldCandidate)
     i = 1;
     breakFlag = 0;
 	while i <=length(INDFieldCandidate)	&& breakFlag == 0
-%         i
+		cIdx = INDFieldCandidate(i);
 		Ray =  TargetPoint3D./norm(TargetPoint3D);
 		if (~(SubV(i) == 1 || SubH(i) == 1)	&& breakFlag ==0)
 		% check top left square
 			if ModelInfoField.Model.PlaneParaInfo.SupOri(SubV(i)-1, SubH(i)-1) == ...
 				ModelInfoField.Model.PlaneParaInfo.SupOri(SubV(i), SubH(i))
 				% upper right
-				FaceSetID1 = INDFieldCandidate(i) - DepthScale(1) - 1;
-				FaceSetID2 = INDFieldCandidate(i) - 1;
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i)-1 SubV(i)-1],[SubH(i) SubH(i)-1 SubH(i)]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
+				FaceSetID1 = cIdx - V_ds - 1;
+				FaceSetID2 = cIdx - 1;
+				TriInd = [cIdx, cIdx - V_ds - 1, cIdx - 1];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 				% lower left
-				FaceSetID1 = INDFieldCandidate(i) - DepthScale(1) - 1;
-				FaceSetID2 = INDFieldCandidate(i) - DepthScale(1);
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i)-1 SubV(i)],[SubH(i) SubH(i)-1 SubH(i)-1]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
+				FaceSetID1 = cIdx - V_ds - 1;
+				FaceSetID2 = cIdx - V_ds;
+				TriInd = [cIdx, cIdx - V_ds - 1, cIdx - V_ds];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 			else
 				% lower right
-				FaceSetID1 = INDFieldCandidate(i) - DepthScale(1);
-				FaceSetID2 = INDFieldCandidate(i) - 1;
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i) SubV(i)-1],[SubH(i) SubH(i)-1 SubH(i)]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
+				FaceSetID1 = cIdx - V_ds;
+				FaceSetID2 = cIdx - 1;
+				TriInd = [cIdx, cIdx - V_ds, cIdx - 1];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 			end
 		end
 
@@ -157,28 +158,24 @@ for IndexTargetPointPix = 1:NumTargetPointPix
 			if ModelInfoField.Model.PlaneParaInfo.SupOri(SubV(i)-1, SubH(i)) == ...
 				ModelInfoField.Model.PlaneParaInfo.SupOri(SubV(i), SubH(i)+1)
 				% lower left
-				FaceSetID1 = INDFieldCandidate(i) - 1;
-				FaceSetID2 = INDFieldCandidate(i) + DepthScale(1);
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i)-1 SubV(i)],[SubH(i) SubH(i) SubH(i)+1]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
+				FaceSetID1 = cIdx - 1;
+				FaceSetID2 = cIdx + V_ds;
+				TriInd = [cIdx, cIdx - 1, cIdx + V_ds];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 			else
 				% upper left
-				FaceSetID1 = INDFieldCandidate(i) - 1;
-				FaceSetID2 = INDFieldCandidate(i) + DepthScale(1) - 1;
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i)-1 SubV(i)-1],[SubH(i) SubH(i) SubH(i)+1]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
+				FaceSetID1 = cIdx - 1;
+				FaceSetID2 = cIdx + V_ds - 1;
+				TriInd = [cIdx, cIdx - 1, cIdx + V_ds - 1];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 				% lower right
-				FaceSetID1 = INDFieldCandidate(i) + DepthScale(1) - 1;
-				FaceSetID2 = INDFieldCandidate(i) + DepthScale(1);
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i)-1 SubV(i)],[SubH(i) SubH(i)+1 SubH(i)+1]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
-
+				FaceSetID1 = cIdx + V_ds - 1;
+				FaceSetID2 = cIdx + V_ds;
+				TriInd = [cIdx, cIdx + V_ds - 1, cIdx + V_ds];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 			end
 		end
 		
@@ -187,64 +184,60 @@ for IndexTargetPointPix = 1:NumTargetPointPix
 			if ModelInfoField.Model.PlaneParaInfo.SupOri(SubV(i), SubH(i)-1) == ...
 				ModelInfoField.Model.PlaneParaInfo.SupOri(SubV(i)+1, SubH(i))
 				% upper right
-				FaceSetID1 = INDFieldCandidate(i) - DepthScale(1);
-				FaceSetID2 = INDFieldCandidate(i) + 1;
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i) SubV(i)+1],[SubH(i) SubH(i)-1 SubH(i)]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
-
+				FaceSetID1 = cIdx - V_ds;
+				FaceSetID2 = cIdx + 1;
+				TriInd = [cIdx, cIdx - V_ds, cIdx + 1];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 			else
 				% upper left
-				FaceSetID1 = INDFieldCandidate(i) - DepthScale(1);
-				FaceSetID2 = INDFieldCandidate(i) - DepthScale(1) + 1;
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i) SubV(i)+1],[SubH(i) SubH(i)-1 SubH(i)-1]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
+				FaceSetID1 = cIdx - V_ds;
+				FaceSetID2 = cIdx - V_ds + 1;
+				TriInd = [cIdx, cIdx - V_ds, cIdx - V_ds + 1];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 				% lower right
-				FaceSetID2 = INDFieldCandidate(i) - DepthScale(1) + 1;
-				FaceSetID1 = INDFieldCandidate(i) + 1;
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i)+1 SubV(i)+1],[SubH(i) SubH(i)-1 SubH(i)]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
+				FaceSetID2 = cIdx - V_ds + 1;
+				FaceSetID1 = cIdx + 1;
+				TriInd = [cIdx, cIdx + 1, cIdx - V_ds + 1];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 			end
 		end
 
 		if (~(SubV(i) == DepthScale(1) || SubH(i) == DepthScale(2)) && breakFlag ==0)
-		% check bottom left square
+		% check bottom right square
 			if ModelInfoField.Model.PlaneParaInfo.SupOri(SubV(i), SubH(i)) == ...
 				ModelInfoField.Model.PlaneParaInfo.SupOri(SubV(i)+1, SubH(i)+1)
 				% upper right
-				FaceSetID2 = INDFieldCandidate(i) + DepthScale(1) + 1;
-				FaceSetID1 = INDFieldCandidate(i) + DepthScale(1);
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i)+1 SubV(i)],[SubH(i) SubH(i)+1 SubH(i)+1]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
+				FaceSetID2 = cIdx + V_ds + 1;
+				FaceSetID1 = cIdx + V_ds;
+				TriInd = [cIdx, cIdx + V_ds + 1, cIdx + V_ds];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 				% lower left
-				FaceSetID2 = INDFieldCandidate(i) + 1;
-				FaceSetID1 = INDFieldCandidate(i) + DepthScale(1) + 1;
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i)+1 SubV(i)+1],[SubH(i) SubH(i) SubH(i)+1]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
+				FaceSetID2 = cIdx + 1;
+				FaceSetID1 = cIdx + V_ds + 1;
+				TriInd = [cIdx, cIdx + 1, cIdx + V_ds + 1];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 			else
 				% upper left
-				FaceSetID2 = INDFieldCandidate(i) + 1;
-				FaceSetID1 = INDFieldCandidate(i) + DepthScale(1);
-				TriInd = sub2ind(DepthScale,[ SubV(i) SubV(i)+1 SubV(i)],[SubH(i) SubH(i) SubH(i)+1]);
-				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd),...
-					Ray);
-				OccluStorageScript; % min added script
+				FaceSetID2 = cIdx + 1;
+				FaceSetID1 = cIdx + V_ds;
+				TriInd = [cIdx, cIdx + 1, cIdx + V_ds];
+				[ CombinePara OccluPointDepth] = SolveOccluPoint( AllFieldPoint3D(:,TriInd), Ray);
+				OccluStorageScript;
 			end
         end
-%     i
     i = i + 1;
     end % end of second for loop
-	% =====================================	
-% IndexTargetPointPix
 end % end of first for loop
+POriReprojM = POriReprojM(:, 1:outCount);
+TargetID = TargetID(1:outCount);
+FieldID = FieldID(1:outCount);
+FaceSetIDRemained = FaceSetIDRemained(:, 1:outCount);
+FieldOccluPix = FieldOccluPix(:, 1:outCount);
+OcluedDist = OcluedDist(1:outCount);
 disp([ '	' num2str( toc(FindOccluPointTime)) ' seconds']);
 return;

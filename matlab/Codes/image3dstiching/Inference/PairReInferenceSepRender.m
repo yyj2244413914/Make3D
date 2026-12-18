@@ -47,11 +47,12 @@ function [defaultPara ImgInfo] = PairReInferenceSepRender(defaultPara, Pair, Img
 %	ImgInfo - add new Constrain
 % initialize parameter
 NegI = diag([1 1 -1]);
-NumMatches = length(Pair.Xim);
+NumMatches = size(Pair.Xim, 2);
 Img1 = ImgInfo(1).ExifInfo.IDName;
 Img2 = ImgInfo(2).ExifInfo.IDName;
 I1=imreadbw([defaultPara.Fdir '/pgm/' Img1 '.pgm']); % function from sift
 I2=imreadbw([defaultPara.Fdir '/pgm/' Img2 '.pgm']); % function from sift
+defaultPara = ScaleIntrinsicsForImage(defaultPara, I1, I2);
 
 % ==========================================================
 % ConStrain generation
@@ -94,7 +95,7 @@ else
 end    
 
 [D1 IND1] = PorjPosi2Depth(size(I1), size(ImgInfo(1).Model.Depth.FitDepth), Pair.Xim(1:2,:), ImgInfo(1).Model.Depth.FitDepth); % Need IND1
-[D2 IND2] = PorjPosi2Depth(size(I2), size(ImgInfo(2).Model.Depth.FitDepth), Pair.Xim(3:4,:), ImgInfo(1).Model.Depth.FitDepth); % Need IND2
+[D2 IND2] = PorjPosi2Depth(size(I2), size(ImgInfo(2).Model.Depth.FitDepth), Pair.Xim(3:4,:), ImgInfo(2).Model.Depth.FitDepth); % Need IND2
 clear I1 I2;
 
 % ==== General Parameters ===============
@@ -121,11 +122,11 @@ Default.TriCountSupThre = size(ImgInfo(1).Model.Constrain.RayMatche,1)*0.1;
 
     AappendOpt = 0; % not append since generate seperate .wrl files
     ASupMatched = ImgInfo(1).Model.Sup(IND1)';
-    mask = ASupMatched == 0;
-    ASupMatched(mask)=[];
     ARayMatched = (x_calib(1:3,:)./(repmat( RayNormfactor1,3,1)))';
-    ARayMatched(mask,:) = [];
     ADepth_modified = TriDepth1.*RayNormfactor1/Pair.DepthScale(1); % /Pair.DepthScale(1) bing to Ori_scale
+    mask = (ASupMatched == 0) | (~isfinite(ADepth_modified)') | (ADepth_modified' <= 0.1) | (ADepth_modified' >= defaultPara.FarestDist);
+    ASupMatched(mask)=[];
+    ARayMatched(mask,:) = [];
     ADepth_modified(:,mask) = [];
     Aconstrain.RayMatched = ImgInfo(1).Model.Constrain.RayMatche;
     Aconstrain.Depth_modified = ImgInfo(1).Model.Constrain.Depth_modified;
@@ -140,7 +141,7 @@ Default.TriCountSupThre = size(ImgInfo(1).Model.Constrain.RayMatche,1)*0.1;
     AmaskG = ImgInfo(1).Model.maskG;
     AMultiScaleSupTable = ImgInfo(1).Model.MultiScaleSupTable;
 
-    Default.filename{1} = [ strrep(ImgInfo(1).ExifInfo.name, '.jpg','') '_']; % Min Modified Aug 18th
+    Default.filename{1} = Img1;
 %    Default.filename{1} = ['../' strrep(ImgInfo(1).ExifInfo.name, '.jpg','')];
 % =====================Meta Model Building =================
 if FlagFirstPair
@@ -188,7 +189,7 @@ BuildVrmlMetaModel(FlagFirstPair, defaultPara.OutPutFolder, Path, InLinePath, Q,
     ImgInfo(1).Model.Constrain.Depth_modified = [ ADepth_modified Aconstrain.Depth_modified];
     ImgInfo(1).Model.Constrain.SupMatched = [ ASupMatched; Aconstrain.SupMatched];
     model = ImgInfo(1).Model;
-    ImgName = strrep(ImgInfo(1).ExifInfo.name,'.jpg','');
+    ImgName = regexprep(ImgInfo(1).ExifInfo.name, '\.(jpg|jpeg|JPG|JPEG)$', '');
     save( [defaultPara.ScratchFolder ImgName '/' defaultPara.Wrlname '_' ImgName '_NonMono.mat'], 'model'); % add prefix defaultPara.Wrlname to distinguish model
 % =================================== Second Model
     Default.OutPutFolder = [ defaultPara.OutPutFolder Img2 '/'];
@@ -199,11 +200,11 @@ BuildVrmlMetaModel(FlagFirstPair, defaultPara.OutPutFolder, Path, InLinePath, Q,
     Default.RenderFlag =  1;%defaultPara.LastImgFlag;//Min changed to render anyway
     AappendOpt = 0; % not append since generate seperate .wrl files
     ASupMatched = ImgInfo(2).Model.Sup(IND2)';
-    mask = ASupMatched == 0;
-    ASupMatched(mask)=[];
     ARayMatched = (x_calib(4:6,:)./(repmat( RayNormfactor2,3,1)))';
-    ARayMatched(mask,:) = [];
     ADepth_modified = TriDepth2.*RayNormfactor2/Pair.DepthScale(2);% /Pair.DepthScale(2) Bing to Ori_Scale
+    mask = (ASupMatched == 0) | (~isfinite(ADepth_modified)') | (ADepth_modified' <= 0.1) | (ADepth_modified' >= defaultPara.FarestDist);
+    ASupMatched(mask)=[];
+    ARayMatched(mask,:) = [];
     ADepth_modified(:,mask) = [];
     Aconstrain.RayMatched = ImgInfo(2).Model.Constrain.RayMatche;
     Aconstrain.Depth_modified = ImgInfo(2).Model.Constrain.Depth_modified;
@@ -218,7 +219,7 @@ BuildVrmlMetaModel(FlagFirstPair, defaultPara.OutPutFolder, Path, InLinePath, Q,
     AmaskG = ImgInfo(2).Model.maskG;
     AMultiScaleSupTable = ImgInfo(2).Model.MultiScaleSupTable;
 
-    Default.filename{1} = [ strrep(ImgInfo(2).ExifInfo.name, '.jpg','') '_']; % Min Modified Aug 18th
+    Default.filename{1} = Img2;
 %    Default.filename{1} = ['../' strrep(ImgInfo(2).ExifInfo.name, '.jpg','')];
 % ========Add model or modify model in Global Meta Model file=================
 % Second Img2
@@ -253,7 +254,7 @@ end
     ImgInfo(2).Model.Constrain.Depth_modified = [ ADepth_modified Aconstrain.Depth_modified];
     ImgInfo(2).Model.Constrain.SupMatched = [ ASupMatched; Aconstrain.SupMatched];
     model = ImgInfo(2).Model;
-    ImgName = strrep(ImgInfo(2).ExifInfo.name,'.jpg','');
+    ImgName = regexprep(ImgInfo(2).ExifInfo.name, '\.(jpg|jpeg|JPG|JPEG)$', '');
     save( [defaultPara.ScratchFolder ImgName '/' defaultPara.Wrlname '_' ImgName '_NonMono.mat'], 'model');% add prefix defaultPara.Wrlname to distinguish model
 
 

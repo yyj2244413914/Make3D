@@ -110,8 +110,8 @@
 % information
 % (added by Min Sun)
 %function [M, inliers, fail] = ransac(x, fittingfn, distfn, degenfn, s, t, feedback, distrib)
-function [M, inliers, NewDistrib, fail] = ...
-          ransac(defaultPara, x, Depth, ...
+function [M, inliers, NewDistrib, fail, bestind] = ...
+          kovesi_ransac(defaultPara, x, Depth, ...
           fittingfn, distfn, degenfn, s, t, distrib, T, feedback, disp, FlagDist)
     
     if nargin < 10
@@ -119,7 +119,13 @@ function [M, inliers, NewDistrib, fail] = ...
         disp = 0;
     end
     fail=0;
-    [rows, npts] = size(x);                 
+    [rows, npts] = size(x);
+    distrib = double(distrib(:));
+    distrib(~isfinite(distrib) | distrib < 0) = 0;
+    if sum(distrib) <= 0
+        distrib = ones(npts, 1);
+    end
+    distrib = distrib / sum(distrib);
     
     %p = 0.999;    % Desired probability of choosing at least one sample
     p = 0.9999;    % Desired probability of choosing at least one sample
@@ -132,6 +138,8 @@ function [M, inliers, NewDistrib, fail] = ...
                          % data set.
     
     bestM = NaN;      % Sentinel value allowing detection of solution failure.
+    bestinliers = [];
+    bestind = [];
     trialcount = 0;
     bestscore =  0;    
     N = 1;            % Dummy initialisation for number of trials.
@@ -183,7 +191,6 @@ function [M, inliers, NewDistrib, fail] = ...
         % representing only one model.
         [inliers, M, tempReProjError] = ...
                   feval(distfn, M, x, t, defaultPara, Depth, T, FlagDist);
-	warning('called distfn in ransac');
         if ~isempty(tempReProjError)
             ReProjErrorM(trialcount+1,:) = tempReProjError;
         else
@@ -204,6 +211,7 @@ function [M, inliers, NewDistrib, fail] = ...
             bestscore = weightedNInliers;
             bestinliers = inliers;
             bestM = M;
+            bestind = ind;
             
             % Update estimate of N, the number of trials to ensure we pick, 
             % with probability p, a data set with no outliers.

@@ -59,28 +59,27 @@ if NewModelFlag
 	fclose(fp);
 else
 	% first read to decide to modify or attach new inline code
-	if true % Debug: no delete VRML==================
-		fp = fopen( Path, 'r')
-		out = 1;
-		line = 1;
-		while out ~=-1
-			out = fgets(fp);
-			if ~isempty( findstr(out,InLinePath))
-				% erase the inline;
-		['sed ' num2str(line-6) ',' num2str(line+3) 'd ' Path '> ' Fdir '/temp.wrl']
-				system(['sed ' num2str(line-8) ',' num2str(line+5) 'd ' Path '> ' Fdir '/temp.wrl']);
-				system(['cp ' Fdir '/temp.wrl ' Path]);
-				disp('delete old inline');
-				line
-				break;	
-			end
-			line = line +1;
+	if isfile(Path)
+		txt = fileread(Path);
+		lines = splitlines(txt);
+		matchIdx = find(contains(lines, InLinePath), 1);
+		if ~isempty(matchIdx)
+			delStart = max(1, matchIdx - 8);
+			delEnd = min(numel(lines), matchIdx + 5);
+			lines(delStart:delEnd) = [];
+			fpw = fopen(Path, 'w');
+			fprintf(fpw, '%s\n', lines{:});
+			fclose(fpw);
 		end
-		fclose(fp);
-	end % ============================================
+	end
 
 	% Start add new inline code
-	fp = fopen( Path, 'a+');
+	if isfile(Path)
+		fp = fopen(Path, 'a+');
+	else
+		fp = fopen(Path, 'w');
+		fprintf(fp, '#VRML V2.0 utf8\n');
+	end
 	fprintf(fp, 'Transform {\n');
 	fprintf(fp, '    translation %f %f %f\n', T);
 	fprintf(fp, '    scale %f %f %f\n', Scale);

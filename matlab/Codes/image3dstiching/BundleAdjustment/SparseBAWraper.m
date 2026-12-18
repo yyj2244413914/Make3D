@@ -50,20 +50,26 @@ function [NewR NewT NewX_obj NewX_im dist1 dist2]=SparseBAWraper(defaultPara, R,
 % Return:
 %	1) 
 
-Img1 = strrep(ImgInfo(1).ExifInfo.name,'.jpg','');
-Img2 = strrep(ImgInfo(2).ExifInfo.name,'.jpg','');
-NumObj = length(X_obj);
+Img1 = regexprep(ImgInfo(1).ExifInfo.name, '\.(jpg|jpeg|JPG|JPEG)$', '');
+Img2 = regexprep(ImgInfo(2).ExifInfo.name, '\.(jpg|jpeg|JPG|JPEG)$', '');
+NumObj = size(X_obj, 2);
 
 % calculate qauternion
 [axis_angle qauternion] = Rotation2Q(R(1:3,:));
 
 % Write 3 .txt files in Fdir/info/
 % 1) cams.txt
+infoDir = fullfile(defaultPara.Fdir, 'info');
+if ~isfolder(infoDir), mkdir(infoDir); end
 fp = fopen([defaultPara.Fdir '/info/cams'],'w');
 fprintf(fp, '1.000000 0.000000 0.000000 0.000000 0.000000 0.000000 0.000000\n'); % the reference camera
 fprintf(fp, '%.6g ', qauternion); % print the quaternion of the second camera
 fprintf(fp, '%.6g ', T(1:3)); % print the translation of the second camera
 fclose(fp);
+
+% Normalize view-2 pixel coordinates into K1 frame when K1 ~= K2 (e.g. mixed portrait/landscape)
+x2_ba_h = defaultPara.InrinsicK1 * (defaultPara.InrinsicK2 \ [x_im(3:4, :); ones(1, NumObj)]);
+x2_ba = x2_ba_h(1:2, :) ./ repmat(x2_ba_h(3, :), 2, 1);
 
 % 2) pts.txt
 fp = fopen([defaultPara.Fdir '/info/pts'],'w');
@@ -73,7 +79,7 @@ for i = 1:NumObj
 	fprintf(fp, '2 0 ');
 	fprintf(fp, '%.6g ', x_im(1:2,i));
 	fprintf(fp, '1 ');
-	fprintf(fp, '%.6g ', x_im(3:4,i));
+	fprintf(fp, '%.6g ', x2_ba(:,i));
 	fprintf(fp, '\n');
 end
 fclose(fp);
@@ -93,15 +99,22 @@ fclose(fp);
 % call sba to solve sfm
 sbaInfoPath = [defaultPara.Fdir '/info/'];
 outputName = [ Img1 '-' Img2 '.out'];
-system(['../third_party/sba-1.3/demo/eucsbademo ' sbaInfoPath 'cams ' sbaInfoPath 'pts ' sbaInfoPath 'calib > ' sbaInfoPath outputName]);
+thisBaDir = fileparts(mfilename('fullpath'));
+sbaExe = fullfile(fileparts(fileparts(thisBaDir)), 'third_party', 'sba-1.3', 'demo', 'eucsbademo.exe');
+system(sprintf('"%s" "%s" "%s" "%s" > "%s"', sbaExe, [sbaInfoPath 'cams'], [sbaInfoPath 'pts'], [sbaInfoPath 'calib'], [sbaInfoPath outputName]));
 
 % Read in the result R T and X_obj x_im
 [NewR NewT NewX_im NewX_obj] = readBA([sbaInfoPath outputName]);
 % system(['rm ' sbaInfoPath outputName]);
+if isempty(NewR) || isempty(NewX_obj) || size(NewX_obj, 2) ~= NumObj
+	dist1 = NaN(1, NumObj);
+	dist2 = NaN(1, NumObj);
+	return;
+end
 
 temp = defaultPara.InrinsicK1*NewX_obj;
 NewX_im(1:2,:) = temp(1:2,:)./repmat( temp(3,:),2,1);
-temp = defaultPara.InrinsicK2*(NewR*NewX_obj + repmat(NewT,1,length(NewX_obj)));
+temp = defaultPara.InrinsicK2*(NewR*NewX_obj + repmat(NewT,1,size(NewX_obj,2)));
 NewX_im(3:4,:) = temp(1:2,:)./repmat( temp(3,:),2,1);
 
 re = NewX_im - x_im;

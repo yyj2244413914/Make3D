@@ -106,7 +106,7 @@ function [x1, x2, npts] = checkargs(arg);
         error('Wrong number of arguments supplied');
     end
       
-    npts = size(x1,2)
+    npts = size(x1,2);
     if npts < 8
         warning('At least 8 points are needed to compute the fundamental matrix');
     end

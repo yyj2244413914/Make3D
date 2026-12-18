@@ -18,7 +18,7 @@ from . import utils
 from .filters import filter_banks
 
 __all__ = ['gen_sups', 'premerge', 'texture_features', 'shape_features',
-           'gen_fea_vector']
+           'gen_fea_vector', 'clean_sup_sky']
 
 
 def _mround(x):
@@ -129,6 +129,71 @@ def gen_sups(img, D):
             a2 = utils.imresize_labels(a, (D['VertYNuDepth'], D['HoriXNuDepth']))
             sups.append(_reindex(a2))
     return med_sup, sups[0], sups[1], sups[2], table
+
+
+def clean_sup_sky(D, sup, mask_sky, table):
+    """CleanedSupNew 移植 → (Sup, SupOri, SupNeighborTable)。
+
+    1) 超像素中超过一半是天空 → 天空候选；
+    2) 候选的邻居里至少有一个天空候选 → 整块置 0（天空）并清邻接表；
+    3) 天空膨胀带内的小超像素（<10 像素）并入膨胀环众数标签或置 0。
+    """
+    sup = sup.copy()
+    table = table.copy()
+
+    # 1) sky candidates
+    sky_candidates = np.unique(sup[mask_sky])
+    temp_candidates = sky_candidates.copy()
+    for i in temp_candidates:
+        mask = sup == i
+        if mask[mask_sky].sum() / mask.sum() <= 0.5:
+            sky_candidates = sky_candidates[sky_candidates != i]
+
+    # 2) at least one neighbor is sky candidate
+    temp_table = table.copy()
+    for i in sky_candidates:
+        mask = sup == i
+        nei = np.nonzero(temp_table[i])[0]
+        nei = nei[nei != i]
+        if np.isin(nei, sky_candidates).any():
+            sup[mask] = 0
+            table[i, :] = 0
+            table[:, i] = 0
+    mask_sky2 = sup == 0
+
+    sup_ori = sup.copy()
+
+    # 3) small sup near sky
+    thre_small = 10
+    mask_sky_dilate = utils.imdilate(mask_sky2, utils.strel_disk(5))
+    small_near_sky = np.setdiff1d(sup[mask_sky_dilate], 0)
+    if small_near_sky.size:
+        se = utils.strel_disk(3)
+        for i in small_near_sky:
+            mask = sup == i
+            if mask.sum() < thre_small:
+                mask_dilate = utils.imdilate(mask, se)
+                mask_dilate[mask] = False
+                mask_dilate[mask_sky2] = False
+                if mask_dilate.any():
+                    target = utils.matlab_mode(sup[mask_dilate])
+                    if np.isnan(target):
+                        sup[mask] = 0
+                        table[i, :] = 0
+                        table[:, i] = 0
+                    else:
+                        sup[mask] = int(target)
+                        table[int(target), :] = (table[int(target), :]
+                                                 + table[i, :])
+                        table[:, int(target)] = (table[:, int(target)]
+                                                 + table[:, i])
+                        table[i, :] = 0
+                        table[:, i] = 0
+                else:  # mode([]) == NaN → 置 0
+                    sup[mask] = 0
+                    table[i, :] = 0
+                    table[:, i] = 0
+    return sup, sup_ori, table
 
 
 # ===========================================================================
@@ -300,14 +365,18 @@ def _ground_feature(D, sup2):
 
 
 def texture_features(D, img, sup2, sup1, med_sup, feamax, normalize=True):
-    """GenTextureFeature_InnerMulSup 的移植 → (16775, 104)。
+    """GenTextureFeature_InnerMulSup 的移植 → (Abs, TextSup)。
 
-    第 1 列 = 超像素索引；2..103 = 3 尺度 x 34 滤波特征（H2/H4）；
-    第 104 列 = 地面特征。TextSup（MRF 专用）未移植。
+    Abs: (16775, 104)。第 1 列 = 超像素索引；2..103 = 3 尺度 x 34 滤波特征
+    （H2/H4）；第 104 列 = 地面特征。
+    TextSup: 6x2 子超像素图（MRF 用，在 i==2 尺度处按原版生成）。
     """
+    from .textsup import gen_textsup
+
     feamax = utils.normalize_feamax(feamax, normalize)
     N = D['VertYNuDepth'] * D['HoriXNuDepth']
     Abs = np.zeros((N, 102), dtype=np.float64)
+    text_sup = None
 
     hi_sup = utils.imresize_labels(med_sup, (D['TrainVerYSize'], D['TrainHoriXSize']))
 
@@ -319,6 +388,8 @@ def texture_features(D, img, sup2, sup1, med_sup, feamax, normalize=True):
     f_ind = 1  # 0 索引：特征除以 FeaMax[1..102]
     for i in range(3):
         H2 = filter_banks(img_c)                                   # 1704x2272 / 568x757 / 189x252
+        if i == 1:                                                 # 原版在 i==2 时生成
+            text_sup = gen_textsup(D, H2)
         ResY = _mround(D['TrainVerYSize'] / (3 ** (i + 1)))
         ResX = _mround(D['TrainHoriXSize'] / (3 ** (i + 1)))
         img_c = utils.imresize(img_c, (ResY, ResX), 'nearest')
@@ -335,7 +406,7 @@ def texture_features(D, img, sup2, sup1, med_sup, feamax, normalize=True):
 
     Abs = np.concatenate([Abs, _ground_feature(D, sup2)[:, None]], axis=1)   # 103 列
     Abs = np.concatenate([sup1.ravel(order='F')[:, None], Abs], axis=1)      # 104 列
-    return Abs
+    return Abs, text_sup
 
 
 # ===========================================================================

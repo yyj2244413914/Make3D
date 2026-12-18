@@ -1,48 +1,37 @@
-% *  This code was used in the following articles:
-% *  [1] Learning 3-D Scene Structure from a Single Still Image, 
-% *      Ashutosh Saxena, Min Sun, Andrew Y. Ng, 
-% *      In ICCV workshop on 3D Representation for Recognition (3dRR-07), 2007.
-% *      (best paper)
-% *  [2] 3-D Reconstruction from Sparse Views using Monocular Vision, 
-% *      Ashutosh Saxena, Min Sun, Andrew Y. Ng, 
-% *      In ICCV workshop on Virtual Representations and Modeling 
-% *      of Large-scale environments (VRML), 2007. 
-% *  [3] 3-D Depth Reconstruction from a Single Still Image, 
-% *      Ashutosh Saxena, Sung H. Chung, Andrew Y. Ng. 
-% *      International Journal of Computer Vision (IJCV), Aug 2007. 
-% *  [6] Learning Depth from Single Monocular Images, 
-% *      Ashutosh Saxena, Sung H. Chung, Andrew Y. Ng. 
-% *      In Neural Information Processing Systems (NIPS) 18, 2005.
-% *
-% *  These articles are available at:
-% *  http://make3d.stanford.edu/publications
-% * 
-% *  We request that you cite the papers [1], [3] and [6] in any of
-% *  your reports that uses this code. 
-% *  Further, if you use the code in image3dstiching/ (multiple image version),
-% *  then please cite [2].
-% *  
-% *  If you use the code in third_party/, then PLEASE CITE and follow the
-% *  LICENSE OF THE CORRESPONDING THIRD PARTY CODE.
-% *
-% *  Finally, this code is for non-commercial use only.  For further 
-% *  information and to obtain a copy of the license, see 
-% *
-% *  http://make3d.stanford.edu/publications/code
-% *
-% *  Also, the software distributed under the License is distributed on an 
-% * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either 
-% *  express or implied.   See the License for the specific language governing 
-% *  permissions and limitations under the License.
-% *
-% */
-function [DepthScale] = UniformDepthScale( defaultPara, D, lamda, wei)
+function [DepthScale] = UniformDepthScale(defaultPara, D, lamda, wei)
+% UNIFORMDEPTHSCALE Exact weighted L1 1D depth scale estimator (s >= 0).
+%   Minimizes sum(abs((D * s - lamda) .* wei)) over s >= 0 via weighted median,
+%   avoiding external YALMIP/SeDuMi dependencies.
 
-% This function find a uniform scale to minimize the difference between D1 and lamda1
+D = D(:);
+lamda = lamda(:);
+if nargin < 4 || isempty(wei)
+    wei = ones(size(D));
+else
+    wei = wei(:);
+end
 
-DepthScale = sdpvar(1,1);
-Constrain = set( DepthScale >=0);
-sol = solvesdp( Constrain, norm( (D*DepthScale - lamda).*wei, 1), defaultPara.opt);
-DepthScale = double(DepthScale);
+valid = isfinite(D) & isfinite(lamda) & isfinite(wei) & (abs(D) > 1e-12) & (abs(wei) > 0);
+D = D(valid);
+lamda = lamda(valid);
+wei = abs(wei(valid));
 
-return;
+if isempty(D)
+    DepthScale = 1;
+    return;
+end
+
+% Rewrite |(D_i * s - lamda_i) * w_i| = (|D_i| * w_i) * |s - lamda_i / D_i|
+ratios = lamda ./ D;
+weights = abs(D) .* wei;
+
+[ratios_sorted, order] = sort(ratios);
+w_sorted = weights(order);
+halfW = 0.5 * sum(w_sorted);
+cumW = cumsum(w_sorted);
+idx = find(cumW >= halfW, 1, 'first');
+DepthScale = max(0, ratios_sorted(idx));
+if ~isfinite(DepthScale) || DepthScale <= 0
+    DepthScale = 1;
+end
+end

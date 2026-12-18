@@ -41,11 +41,16 @@ function [F, inliers, NewDist, fail, ind]=GeneralRansac(defaultPara, f1, f2, mat
         nmatches = size(matches, 2);
 
 	if nargin < 7
-		PriorDist = ones(1,nmatches);
+		PriorDist = ones(nmatches,1);
                 s = 8;
 	elseif nargin <8
 		s = 8;
 	end
+    PriorDist = PriorDist(:);
+    PriorDist(~isfinite(PriorDist) | PriorDist <= 0) = 1.0;
+
+    x1 = zeros(2, nmatches);
+    x2 = zeros(2, nmatches);
 
     for i=1:nmatches
             x1(1:2, i) = f1(1:2, matches(1, i));

@@ -57,8 +57,8 @@ end
 [f2] = readSurf(Img2, defaultPara.Fdir, 'Dense'); % original features
 
 % initialize the Rc ConS ConSRough
-NumSurF1 = length(f1);
-NumSurF2 = length(f2);
+NumSurF1 = size(f1, 2);
+NumSurF2 = size(f2, 2);
 Rc1 = [ ones(1,NumSurF1); zeros(1,NumSurF1); ones(1,NumSurF1); zeros(1,NumSurF1)];
 Rc2 = [ ones(1,NumSurF2); zeros(1,NumSurF2); ones(1,NumSurF2); zeros(1,NumSurF2)];
 ConS1 = zeros(4,NumSurF1);
@@ -86,12 +86,13 @@ if ~isempty(FaceSetPickedIND2)
 	AllFieldOccluPix2(:,FaceSetPickedIND2) = FieldOccluPix2;
 end
 
+I1=imreadbw([defaultPara.Fdir '/pgm/' Img1 '.pgm']); % function from sift
+I2=imreadbw([defaultPara.Fdir '/pgm/' Img2 '.pgm']); % function from sift
+defaultPara = ScaleIntrinsicsForImage(defaultPara, I1, I2);
 T1_hat = [[0 -Pair.T(3) Pair.T(2)];...
     [Pair.T(3) 0 -Pair.T(1)];...
     [-Pair.T(2) Pair.T(1) 0]];
 F = inv(defaultPara.InrinsicK2)'*T1_hat*Pair.R*inv(defaultPara.InrinsicK1);
-I1=imreadbw([defaultPara.Fdir '/pgm/' Img1 '.pgm']); % function from sift
-I2=imreadbw([defaultPara.Fdir '/pgm/' Img2 '.pgm']); % function from sift
 if displayFlag
 
 	figure;
@@ -115,9 +116,7 @@ if ~( isempty(FaceSetPickedIND1)&&isempty(FaceSetPickedIND2)) % only if not both
 
 	% run time consuming matching code
 	tic;
-	cd match
-		system(['./surfOccluMatch.sh ' defaultPara.Fdir ' ' Img1 ' ' Img2 ' OccluDense ' '0.2 0.6']);    % Parameter still need to be changed//Min
-	cd ..
+	RunSurfMatcher('occlu', defaultPara.Fdir, Img1, Img2, 'OccluDense', 0.2, 0.6);
 	toc
 
 	% Readin matching result
@@ -141,7 +140,11 @@ if displayFlag
 end
 
 if FlagEarlyStopMatchPointsGivenOcclusion
-	matches = [f1(:,matches(1,:)); f2(:,matches(2,:))];
+	if isempty(matches)
+		matches = zeros(4, 0);
+	else
+		matches = [f1(:,matches(1,:)); f2(:,matches(2,:))];
+	end
     save([defaultPara.Fdir '/data/' Img1 '_' Img2 '_' PostFixStrAfter '.mat'],'f1','f2','matches');
 	return;
 end
@@ -179,7 +182,7 @@ if ~isempty(matches)
 			 f2(:,matches(2,:)) + EpipolarUnitVector1*RefineCorrSpace, ...
 			 f2(:,matches(2,:)) - EpipolarUnitVector1*RefineCorrSpace, [minRatio maxRatio],[1 2]);
 		Pair2_1.R = Pair.R';
-		Pair2_1.T = -Pair.R*Pair.T;
+		Pair2_1.T = -Pair.R'*Pair.T;
 		[Matches2 CoeffM2 Inliers2]=CorrolationMatch( defaultPara, Pair2_1, I2, I1, f2(:,matches(2,:)), ...
 			 f1(:,matches(1,:)) + EpipolarUnitVector2*RefineCorrSpace, ...
 			 f1(:,matches(1,:)) - EpipolarUnitVector2*RefineCorrSpace, [minRatio maxRatio],[1 2]);
@@ -221,7 +224,7 @@ if ~isempty(matches)
         tempf2 = f2(:,matches(2,:));
     	x_calib = [ inv(defaultPara.InrinsicK1)*[ tempf1; ones(1,size(tempf1,2))];...
 	inv(defaultPara.InrinsicK2)*[ tempf2; ones(1,size(tempf2,2))]];
-    	[ lamda1 lamda2 Error] = triangulation( defaultPara, Pair.R, Pair.T, x_calib);
+    	[ lamda1 lamda2 Error] = TriangulateDepth( defaultPara, Pair.R, Pair.T, x_calib);
         % notice lamda re-scale to local model scale
         lamda1 = lamda1./GlobalScale(1);
         lamda2 = lamda2./GlobalScale(2);

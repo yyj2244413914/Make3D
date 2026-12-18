@@ -38,6 +38,8 @@
 
 #include <vector>
 #include <string>
+#include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <fstream>
 #include <cmath>
@@ -54,6 +56,9 @@ using namespace surf;
 
 // Length of descriptor vector, ugly, global variable
 unsigned int vlen;
+
+double g_abs_thre = 1e100;
+double g_ratio_thre = 0.7;
 
 // Calculate square distance of two vectors
 double distSquare(double *v1, double *v2, int n) {
@@ -186,16 +191,16 @@ vector <int> symMatches(const vector< Ipoint >& ipts1, const vector< Ipoint >& i
   //if the best score is no longer the best or isn't good enough relative
   // to the second, kill the index
 
-  //image 1 //Min change 0.85 to 0.7
+  //image 1
   for (unsigned int i = 0; i < ipts1.size(); i++) {
-    if (secondScore1[i] * 0.7 < bestScore1[i]) {
+    if (secondScore1[i] * g_ratio_thre < bestScore1[i] || bestScore1[i] > g_abs_thre) {
       bestIndex1[i] = -1;
     }
   }
 
-  //image 2 //Min change 0.85 to 0.7
+  //image 2
   for (unsigned int i = 0; i < ipts2.size(); i++) {
-    if (secondScore2[i] * 0.7 < bestScore2[i]) {
+    if (secondScore2[i] * g_ratio_thre < bestScore2[i] || bestScore2[i] > g_abs_thre) {
       bestIndex2[i] = -1;
     }
   }
@@ -279,7 +284,7 @@ void loadIpoints(string sFileName, vector< Ipoint >& ipts) {
 		ipfile >> ipts[n].laplace;
 
 		// SURF makes Laplacian part of descriptor, so skip it..
-		ipts[n].ivec = new double[vlen - 1];
+		ipts[n].ivec = new double[vlen]();
 		for (unsigned j = 0; j < vlen - 1; j++)
 			ipfile >> ipts[n].ivec[j];
 	}
@@ -354,7 +359,7 @@ int main(int argc, char **argv) {
 	bool usesym = false;
 	bool printAllDist = false;
 
-	char ofname[100];
+	char ofname[1024];
 
 	im1 = im2 = NULL;
 	ofname[0] = 0;
@@ -379,6 +384,10 @@ int main(int argc, char **argv) {
 			usesym = true;
 		if (! strcmp(argv[arg], "-d"))
 			printAllDist = true;
+		if (! strcmp(argv[arg], "-abs"))
+			g_abs_thre = strtod(argv[++arg], NULL);
+		if (! strcmp(argv[arg], "-ratio"))
+			g_ratio_thre = strtod(argv[++arg], NULL);
 
 	}
 
